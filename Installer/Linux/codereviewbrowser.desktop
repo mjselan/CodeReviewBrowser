@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=CodeReviewBrowser
+GenericName=Code Review Browser
+Comment=Browse project files and export codetree.txt context bundles
+Exec=codereviewbrowser %F
+Icon=codereviewbrowser
+Terminal=false
+Categories=Development;Utility;
+MimeType=inode/directory;text/plain;
+StartupWMClass=codereviewbrowser
+Keywords=code;review;browser;project;export;
+X-AppImage-Version=0.1.0

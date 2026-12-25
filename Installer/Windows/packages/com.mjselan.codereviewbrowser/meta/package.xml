@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package>
+    <DisplayName>CodeReviewBrowser</DisplayName>
+    <Description>CodeReviewBrowser application and bundled Qt runtime.</Description>
+    <Version>0.1.0</Version>
+    <ReleaseDate>2026-12-25</ReleaseDate>
+    <Licenses>
+        <License name="GNU General Public License v3 (CodeReviewBrowser)" file="gpl-3.0.txt" />
+    </Licenses>
+    <Name>com.mjselan.codereviewbrowser</Name>
+    <Dependencies></Dependencies>
+    <ForcedInstallation>true</ForcedInstallation>
+    <Essential>false</Essential>
+    <Script>installscript.qs</Script>
+</Package>

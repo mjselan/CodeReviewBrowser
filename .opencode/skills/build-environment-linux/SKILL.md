@@ -1,13 +1,13 @@
 ---
 name: Build Environment - Linux
-description: Set up and verify the Linux (GCC/Clang + Qt 6 + Ninja) build environment for MarkdownEditor, then configure, build, test, and run it with the CMake presets. Use for Linux build setup, QT_DIR problems, missing XCB/Wayland libraries, or a first Linux compile.
+description: Set up and verify the Linux (GCC/Clang + Qt 6 + Ninja) build environment for CodeReviewBrowser, then configure, build, test, and run it with the CMake presets. Use for Linux build setup, QT_DIR problems, missing XCB/Wayland libraries, or a first Linux compile.
 ---
 
 # Build Environment - Linux
 
-MarkdownEditor, Qt 6 Widgets / C++20 / CMake presets. Repo root is the
-directory containing `CMakeLists.txt` and `CMakePresets.json`; run every
-command below from there. Source of truth: `README.md`
+CodeReviewBrowser, Qt 6 Widgets / C++20 / CMake presets. Repo root is
+the directory containing `CMakeLists.txt` and `CMakePresets.json`; run
+every command below from there. Source of truth: `README.md`
 ("Dependencies", "Building from Source > Linux"), `CMakeLists.txt`,
 `CMakePresets.json`, `.github/workflows/ci.yml` /
 `release.yml` (full package lists), `Installer/Linux/linuxdeploy.sh`.
@@ -29,7 +29,7 @@ command below from there. Source of truth: `README.md`
 | C++20 compiler | GCC 13+ or Clang 16+ |
 | CMake | 3.21+ |
 | Ninja | recommended (presets hard-code the Ninja generator) |
-| Qt | 6.5+ (`Core Gui Widgets PrintSupport`); tested with 6.11.1, kit `gcc_64` (CI action name is now `linux_gcc_64` - the on-disk folder is still `.../6.11.1/gcc_64`) |
+| Qt | 6.5+ (`Core Gui Widgets`; `Test` only when `BUILD_TESTING=ON`); tested with 6.11.1, kit `gcc_64` (CI action name is now `linux_gcc_64` - the on-disk folder is still `.../6.11.1/gcc_64`) |
 
 Verify:
 
@@ -54,8 +54,8 @@ scored for this host: `gcc_64` fits x86_64, an `arm64` kit fits
 aarch64); explicit env/`PATH` hits outrank globs, newest wins
 within a source. It also finds CMake, Ninja, and
 `binarycreator`. The packaging scripts
-(`Installer/Linux/linuxdeploy.sh`, `macdeploy.sh`) call it
-automatically with the old fixed paths demoted to last-resort
+(`Installer/Linux/linuxdeploy.sh`, `Installer/MacOS/macdeploy.sh`)
+call it automatically with the old fixed paths demoted to last-resort
 fallbacks. Manual use:
 
 ```bash
@@ -120,11 +120,9 @@ Notes:
   not for a plain build.
 - The `libxcb-cursor0` family matters: Qt >= 6.5 prints
   `Could not load the Qt platform plugin "xcb" ... xcb-cursor0 ... is
-  needed` when it is missing. `Installer/Linux/markdowneditor.sh`
+  needed` when it is missing. `Installer/Linux/codereviewbrowser.sh`
   (the packaged launcher) preflights exactly these SONAMEs and prints
   the `apt install` fix.
-- No Sonnet build is required: without KF6 Sonnet the build succeeds
-  and spell check is disabled (CI exercises this path). See below.
 
 ## Configure, build, test, run
 
@@ -139,7 +137,7 @@ With distro Qt (`qt6-base-dev`):
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
-./build/debug/markdowneditor
+./build/debug/codereviewbrowser
 ```
 
 With a standalone Qt installation (e.g. online installer):
@@ -148,7 +146,7 @@ With a standalone Qt installation (e.g. online installer):
 QT_DIR=~/Qt/6.11.1/gcc_64 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
-./build/debug/markdowneditor
+./build/debug/codereviewbrowser
 ```
 
 Notes / gotchas:
@@ -168,29 +166,12 @@ Notes / gotchas:
   `qt_standard_project_setup()` enables AUTOMOC/AUTOUIC/AUTORCC.
 - There is no Linux equivalent of Windows' `devcmd.bat` wrapper or
   of the icon-generator targets: the Linux icon is the committed
-  `Installer/Linux/markdowneditor.png`, installed by CMake's
+  `Installer/Linux/codereviewbrowser.png`, installed by CMake's
   `install()` rules to `share/icons/hicolor/256x256/apps` together
-  with `markdowneditor.desktop`. Nothing is generated at build time.
+  with `codereviewbrowser.desktop`. Nothing is generated at build time.
 - CI runs on `ubuntu-24.04` specifically because it is the oldest
   supported release and guards the glibc baseline
   (`.github/workflows/ci.yml`).
-
-## Optional Sonnet stack (spell check)
-
-`CMakeLists.txt` searches, in order, a local prefix
-(`build/prefix/lib/cmake/KF6Sonnet`, or the multi-arch
-`build/prefix/lib/x86_64-linux-gnu/cmake/KF6Sonnet`), then a system
-KF6 Sonnet. Control with `MARKDOWNEDITOR_SPELLCHECK=AUTO|ON|OFF`
-(default `AUTO`; `ON` fails configure if Sonnet is missing).
-Dictionaries at runtime: staged `data/hunspell/*` if present, else
-system `/usr/share/hunspell` (package `hunspell-en-us`).
-
-There are **no Linux build scripts for Sonnet in this repo** - the
-Windows `tools/windows/deps-*.bat` flow has no `.sh` counterpart;
-`CMakeLists.txt` only mentions "the matching native cmake
-invocations on Linux". Use a system KF6 Sonnet package, or build
-ECM + hunspell + Sonnet yourself into `build/prefix` with the same
-layout, or leave spell check disabled.
 
 ## Troubleshooting
 
@@ -198,7 +179,7 @@ layout, or leave spell check disabled.
   `"wayland"`) - a system library the platform plugin needs is
   missing on this machine; install the full `apt` list above.
   Confirm what is unresolved:
-  `ldd build/debug/markdowneditor | grep "not found"` and
+  `ldd build/debug/codereviewbrowser | grep "not found"` and
   `ldd <QtKit>/plugins/platforms/libqxcb.so | grep "not found"`.
 - Configure cannot find Ninja - `sudo apt install ninja-build`, or
   point `PATH` at Qt's bundled `Tools/Ninja`.

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Installer>
+    <Name>CodeReviewBrowser</Name>
+    <Version>0.1.0</Version>
+    <Title>CodeReviewBrowser Installer</Title>
+    <Publisher>Martin Selan</Publisher>
+    <StyleSheet>style.qss</StyleSheet>
+    <TargetDir>@HomeDir@/CodeReviewBrowser</TargetDir>
+    <MaintenanceToolName>maintenancetool</MaintenanceToolName>
+    <AllowNonAsciiCharacters>true</AllowNonAsciiCharacters>
+    <AllowSpaceInPath>true</AllowSpaceInPath>
+    <ControlScript>controlscript.qs</ControlScript>
+</Installer>

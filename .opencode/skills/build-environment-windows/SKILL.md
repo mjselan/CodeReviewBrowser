@@ -1,16 +1,16 @@
 ---
 name: Build Environment - Windows
-description: Set up and verify the Windows (MSVC + Qt 6 + Ninja) build environment for MarkdownEditor, then configure, build, test, and run it with the CMake presets. Use for Windows build setup, devcmd.bat, QT_DIR/VS_DIR problems, or a first Windows compile.
+description: Set up and verify the Windows (MSVC + Qt 6 + Ninja) build environment for CodeReviewBrowser, then configure, build, test, and run it with the CMake presets. Use for Windows build setup, devcmd.bat, QT_DIR/VS_DIR problems, or a first Windows compile.
 ---
 
 # Build Environment - Windows
 
-MarkdownEditor, Qt 6 Widgets / C++20 / CMake presets. Repo root is the
-directory containing `CMakeLists.txt` and `CMakePresets.json`; run every
-command below from there unless stated otherwise. Source of truth in the
-repo: `README.md` ("Building from Source > Windows (MSVC)"),
-`tools/windows/devcmd.bat`, `CMakeLists.txt`, `CMakePresets.json`,
-`docs/qtenv.md` (partly stale - see Gaps).
+CodeReviewBrowser, Qt 6 Widgets / C++20 / CMake presets. Repo root is
+the directory containing `CMakeLists.txt` and `CMakePresets.json`; run
+every command below from there unless stated otherwise. Source of
+truth in the repo: `README.md`
+("Building from Source > Windows (MSVC)"),
+`tools/windows/devcmd.bat`, `CMakeLists.txt`, `CMakePresets.json`.
 
 ## Prerequisites
 
@@ -19,8 +19,8 @@ repo: `README.md` ("Building from Source > Windows (MSVC)"),
 | C++ compiler | Visual Studio 2026 (v18) **or** VS 2022 (v17), MSVC, x64 tools (`Microsoft.VisualStudio.Component.VC.Tools.x86.x64`) | `devcmd.bat` auto-detects; newest VS 18, then 2022, editions, then 2022 BuildTools |
 | CMake | 3.21+ | Qt-bundled `Tools\CMake_64\bin` is used as fallback |
 | Ninja | recommended (presets hard-code the Ninja generator) | Qt-bundled `Tools\Ninja` is used as fallback |
-| Qt | 6.5+ (`find_package(Qt6 6.5 ... Core Gui Widgets PrintSupport)`); tested with 6.11 | Local default kit: `C:\Qt\6.11.1\msvc2022_64` |
-| Git | optional, only for the Sonnet-from-source scripts | |
+| Qt | 6.5+ (`find_package(Qt6 6.5 ... Core Gui Widgets)`; `Test` only when `BUILD_TESTING=ON`); tested with 6.11 | Local default kit: `C:\Qt\6.11.1\msvc2022_64` |
+| Git | optional | |
 
 CI caveat: GitHub Actions pins Qt **6.10.3** (`win64_msvc2022_64`) on
 Windows, not 6.11.1, because aqtinstall <= 3.3.0 cannot read Qt 6.11's
@@ -28,9 +28,6 @@ per-arch-split Windows repo (no flat `Updates.xml`;
 miurahr/aqtinstall#1007). The app itself only needs 6.5+. Do not
 "fix" the CI pin without checking that upstream issue.
 Local builds with 6.11.1 are the documented default.
-
-Optional: KF6 Sonnet spell check (see "Optional Sonnet stack" below).
-Its absence is fine - the build succeeds with spell check disabled.
 
 ### Locate Qt without hard-coding `QT_DIR`
 
@@ -49,7 +46,7 @@ Manual use:
 python tools\find_env.py                 :: summary
 python tools\find_env.py --check         :: exit 2 unless Qt+CMake+Ninja found
 python tools\find_env.py --qt-dir        :: just the prefix, e.g. for $(...) use
-python tools\find_env.py --shell bat > %TEMP%\mdeditor-env.bat && call %TEMP%\mdeditor-env.bat
+python tools\find_env.py --shell bat > %TEMP%\codereviewbrowser-env.bat && call %TEMP%\codereviewbrowser-env.bat
 ```
 
 (`Invoke-Expression (python tools\find_env.py --shell powershell)`
@@ -122,9 +119,9 @@ set QT_DIR=C:\Qt\6.11.1\msvc2022_64
 set PATH=C:\Qt\Tools\Ninja;%PATH%
 ```
 
-(`docs/qtenv.md` shows the VS 2026 path
-`...\Microsoft Visual Studio\18\Community\...` with `vcvarsall.bat x64`;
-same idea, different edition - adapt the path to your install.)
+Adapt the VS path to your install; VS 2026 uses
+`...\Microsoft Visual Studio\18\Community\...` with
+`vcvarsall.bat x64`.
 
 Verify the environment before configuring:
 
@@ -146,7 +143,7 @@ Presets (`CMakePresets.json`): generator Ninja,
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
-build\debug\markdowneditor.exe
+build\debug\codereviewbrowser.exe
 ```
 
 Notes:
@@ -167,29 +164,8 @@ Notes:
   `resources/app.rc`. This is why a first build compiles a tiny extra
   executable; it is not a packaging step. `resources/app.ico` is
   gitignored - regenerate, do not commit it.
-- Target is `WIN32` (`qt_add_executable(markdowneditor WIN32 ...)`),
+- Target is `WIN32` (`qt_add_executable(codereviewbrowser WIN32 ...)`),
   so the built exe has no console window.
-
-## Optional Sonnet stack (spell check)
-
-Only needed for spell checking; skip it for a normal build. Order
-(all via `devcmd.bat`, all install into `build\prefix`, sources under
-`build\deps-src\`):
-
-```bat
-tools\windows\devcmd.bat tools\windows\deps-ecm.bat        rem ECM v6.9.0 (ECM_TAG override)
-tools\windows\devcmd.bat tools\windows\hunspell-cl.bat     rem static hunspell v1.7.2 (HUNSPELL_TAG)
-tools\windows\devcmd.bat tools\windows\deps-sonnet.bat     rem Sonnet v6.9.0 (SONNET_TAG)
-tools\windows\deps-dicts.bat                               rem en_US dictionaries via curl, no compiler needed
-```
-
-`CMakeLists.txt` auto-searches `build\prefix\lib\cmake\KF6Sonnet`
-first. Control detection with the cache variable
-`MARKDOWNEDITOR_SPELLCHECK=AUTO|ON|OFF` (default `AUTO`; `ON` makes a
-missing Sonnet a configure error - what packagers want; `OFF` skips
-detection). With Sonnet found, the app and `test_core` get the runtime
-DLL copy step (`KF6SonnetCore/Ui.dll` next to the exe,
-`sonnet_hunspell.dll` under `kf6\sonnet\`).
 
 ## Troubleshooting
 
@@ -247,11 +223,6 @@ kit autodetection.
 
 ## Not covered in the repo
 
-- `docs/qtenv.md` is stale: it lists Qt modules `Network, Concurrent`
-  (actual: `Core Gui Widgets PrintSupport`, plus `Test` for tests,
-  plus optional Sonnet), a VS 2026-only path, CMake 3.30.5 from
-  `C:\Qt\Tools\CMake_64`, and manual `-S . -B build -G Ninja` commands
-  instead of presets. Prefer this skill / `devcmd.bat` header.
 - No pinned local toolchain versions beyond defaults above (no
   lockfile); CI pins differ (Qt 6.10.3). No `vcpkg`/`conan`.
 - No WSL2 build path, no ARM64 Windows build, no debugger or

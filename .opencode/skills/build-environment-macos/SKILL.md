@@ -1,11 +1,11 @@
 ---
 name: Build Environment - macOS
-description: Set up and verify the macOS (Apple Clang/Xcode + Qt 6 + Ninja) build environment for MarkdownEditor, then configure, build, test, and run the .app bundle with the CMake presets, including the universal Intel+Apple Silicon preset. Use for macOS build setup, QT_DIR/Homebrew problems, or a first Mac compile.
+description: Set up and verify the macOS (Apple Clang/Xcode + Qt 6 + Ninja) build environment for CodeReviewBrowser, then configure, build, test, and run the .app bundle with the CMake presets, including the universal Intel+Apple Silicon preset. Use for macOS build setup, QT_DIR/Homebrew problems, or a first Mac compile.
 ---
 
 # Build Environment - macOS
 
-MarkdownEditor, Qt 6 Widgets / C++20 / CMake presets. Repo root is the
+CodeReviewBrowser, Qt 6 Widgets / C++20 / CMake presets. Repo root is the
 directory containing `CMakeLists.txt` and `CMakePresets.json`; run every
 command below from there. Source of truth: `README.md`
 ("Building from Source > macOS"), `CMakeLists.txt`
@@ -20,7 +20,7 @@ command below from there. Source of truth: `README.md`
 | Compiler | Apple Clang 15+ / Xcode 15+ |
 | CMake | 3.21+ |
 | Ninja | recommended (presets hard-code the Ninja generator) |
-| Qt | 6.5+ (`Core Gui Widgets PrintSupport`); tested with 6.11.1, kit `clang_64` |
+| Qt | 6.5+ (`Core Gui Widgets`; `Test` only when `BUILD_TESTING=ON`); tested with 6.11.1, kit `clang_64` |
 
 Verify:
 
@@ -38,8 +38,7 @@ brew install qt cmake ninja
 ```
 
 Or use a standalone Qt installation (online installer, kit
-`6.11.1/macos`). No Sonnet build is required: without a matching
-native KF6 Sonnet the build succeeds with spell check disabled.
+`6.11.1/macos`).
 
 ## Locate Qt without hard-coding `QT_DIR`
 
@@ -98,7 +97,7 @@ Presets (`CMakePresets.json`): generator Ninja,
 QT_DIR="$(brew --prefix qt)" cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
-./build/debug/MarkdownEditor.app/Contents/MacOS/MarkdownEditor
+./build/debug/CodeReviewBrowser.app/Contents/MacOS/CodeReviewBrowser
 ```
 
 With a standalone Qt kit, set `QT_DIR` to that kit instead of the
@@ -106,12 +105,12 @@ Homebrew prefix. Notes:
 
 - **The build product is a real app bundle, not a bare executable.**
   `CMakeLists.txt` sets `MACOSX_BUNDLE TRUE`,
-  `OUTPUT_NAME "MarkdownEditor"`, bundle id
-  `com.mdeditor.markdowneditor`. `macdeployqt` and the Installer
+  `OUTPUT_NAME "CodeReviewBrowser"`, bundle id
+  `com.mjselan.codereviewbrowser`. `macdeployqt` and the Installer
   Framework expect `Contents/MacOS/...` layout and reject/won't
   launch a bare binary correctly. Never strip the bundle properties.
 - Run the app from inside the bundle as above; opening the `.app`
-  with `open build/debug/MarkdownEditor.app` also works.
+  with `open build/debug/CodeReviewBrowser.app` also works.
 - `test_core` forces `QT_QPA_PLATFORM=offscreen`, so `ctest` passes
   headless. CI macOS job runs on `macos-15` (arm64; the `macos-14`
   images were retired 2026-11-02) with Qt 6.11.1
@@ -122,7 +121,7 @@ Homebrew prefix. Notes:
   `qt_standard_project_setup()` enables AUTOMOC/AUTOUIC/AUTORCC.
 - The bundle icon is generated at build time: `tool_makeicns`
   (QtGui only, run with `QT_QPA_PLATFORM=offscreen`) renders
-  `resources/MarkdownEditor.icns` from `src/appicons.cpp`, placed in
+  `resources/CodeReviewBrowser.icns` from `src/appicons.cpp`, placed in
   the bundle's `Resources`. `resources/*.icns` is gitignored -
   regenerate, do not commit it. Setting only
   `QApplication::windowIcon()` is not sufficient for Finder/Dock.
@@ -139,7 +138,7 @@ Preset `macos-universal`: Release, `BUILD_TESTING=OFF`,
 ```bash
 QT_DIR=/path/to/Qt/6.11.1/macos cmake --preset macos-universal
 cmake --build --preset macos-universal
-./build/macos-universal/MarkdownEditor.app/Contents/MacOS/MarkdownEditor
+./build/macos-universal/CodeReviewBrowser.app/Contents/MacOS/CodeReviewBrowser
 ```
 
 Constraints from `docs/packaging.md`:
@@ -162,17 +161,6 @@ Qt - `$QT_DIR`, else `qmake6`/`qmake -query QT_INSTALL_PREFIX`, else
 if configure cannot find Qt, check `QT_DIR` in the same shell and
 clear `build/<preset>/CMakeCache.txt` after changing it.
 
-## Optional Sonnet stack (spell check)
-
-The Windows `build\prefix` Sonnet layout is **not** reused on macOS.
-Use a matching native Sonnet stack if you have one, or leave spell
-check disabled (`MARKDOWNEDITOR_SPELLCHECK=AUTO|ON|OFF`, default
-`AUTO`; `ON` fails configure if KF6 Sonnet is not found). There are
-no macOS Sonnet build scripts in this repo. Bundled dictionaries, when
-Sonnet is present, live under the app's `data/hunspell/` layout on
-Windows; macOS dictionary/plugin layout is validated by
-`macdeploy.sh`, not by copy steps in CMake.
-
 ## Troubleshooting
 
 - Configure: "Qt6 not found" - `QT_DIR` unset/wrong in this shell, or
@@ -189,13 +177,12 @@ Windows; macOS dictionary/plugin layout is validated by
 
 ## Not covered in the repo
 
-- `xcode-select --install` / Xcode licence acceptance is not spelled
-  out (standard macOS prerequisite; CI runners come pre-provisioned).
+- `xcode-select --install` / Xcode licence acceptance is not documented
+  in detail (standard macOS prerequisite; CI runners come pre-provisioned).
 - No minimum macOS version for non-universal builds (only the
   universal preset pins 13.0), and no documented Intel-only or
   Apple-Silicon-only standalone preset.
-- No macOS Sonnet-from-source instructions at all (see above), no
-  Homebrew formula/cask for the app itself, no Mac App Store path.
+- No Homebrew formula/cask for the app itself, no Mac App Store path.
 - No code-signing identity setup for development builds (ad-hoc
   signing from `macdeployqt` is what the packaging scripts assume;
   Developer ID + notarization for public distribution is mentioned
