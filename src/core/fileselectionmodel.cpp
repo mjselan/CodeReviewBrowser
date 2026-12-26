@@ -1,0 +1,571 @@
+#include "fileselectionmodel.h"
+
+#include "core/folderscanworker.h"
+#include "core/textfileio.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QSettings>
+#include <QThread>
+
+#include <algorithm>
+
+namespace {
+
+QString sortKey(const QString &path)
+{
+    return path.toCaseFolded();
+}
+
+bool pathLess(const QString &lhs, const QString &rhs)
+{
+    const int fold = QString::compare(sortKey(lhs), sortKey(rhs));
+    return fold != 0 ? fold < 0 : lhs < rhs;
+}
+
+} // namespace
+
+FileSelectionModel::FileSelectionModel(QObject *parent)
+    : QObject(parent),
+      m_scanThread(new QThread(this)),
+      m_worker(new FolderScanWorker)
+{
+    m_worker->moveToThread(m_scanThread);
+    connect(m_scanThread, &QThread::finished, m_worker, &QObject::deleteLater);
+    connect(m_worker, &FolderScanWorker::progress,
+            this, &FileSelectionModel::scanProgress);
+    connect(m_worker, &FolderScanWorker::finished,
+            this, &FileSelectionModel::onScanFinished);
+    m_scanThread->start();
+}
+
+FileSelectionModel::~FileSelectionModel()
+{
+    cancelPendingScan();
+    m_scanThread->quit();
+    m_scanThread->wait();
+}
+
+void FileSelectionModel::setRoot(const QString &root)
+{
+    const QFileInfo info(root);
+    const QString canonical = info.isDir() ? info.canonicalFilePath()
+                                           : QDir::cleanPath(root);
+    if (m_root == canonical) {
+        return;
+    }
+    cancelPendingScan();
+    m_root = canonical;
+    m_selected.clear();
+    m_eligibleCache.clear();
+    m_stateCache.clear();
+    restorePersisted();
+    emit changed();
+    emit folderStatesChanged();
+}
+
+QString FileSelectionModel::normalizeRelative(const QString &path) const
+{
+    QString cleaned = QDir::fromNativeSeparators(path.trimmed());
+    if (cleaned.isEmpty()) {
+        return {};
+    }
+    if (!m_root.isEmpty()) {
+        const QString absolute = QFileInfo(cleaned).isAbsolute()
+                                     ? QDir::cleanPath(cleaned)
+                                     : QDir::cleanPath(QDir(m_root).absoluteFilePath(cleaned));
+        cleaned = QDir(m_root).relativeFilePath(absolute);
+        if (cleaned == QStringLiteral("..") || cleaned.startsWith(QStringLiteral("../"))
+            || QDir::isAbsolutePath(cleaned)) {
+            return {};
+        }
+    }
+    cleaned = QDir::cleanPath(cleaned);
+    while (cleaned.startsWith(QStringLiteral("./"))) {
+        cleaned = cleaned.mid(2);
+    }
+    if (cleaned.isEmpty() || cleaned == QStringLiteral(".")) {
+        return {};
+    }
+    return cleaned;
+}
+
+QString FileSelectionModel::normalizeFolderRelative(const QString &path) const
+{
+    const QString rel = normalizeRelative(path);
+    if (!rel.isEmpty()) {
+        return rel;
+    }
+    const QString trimmed = QDir::fromNativeSeparators(path.trimmed());
+    return (trimmed.isEmpty() || trimmed == QStringLiteral("."))
+               ? QStringLiteral(".")
+               : QString();
+}
+
+void FileSelectionModel::setFileChecked(const QString &relativePath, bool checked)
+{
+    const QString rel = normalizeRelative(relativePath);
+    if (rel.isEmpty()) {
+        return;
+    }
+    if (checked) {
+        const QString absolute = QDir(m_root).absoluteFilePath(rel);
+        if (TextFileIO::probeFile(absolute).kind != TextFileIO::FileKind::Text) {
+            return;
+        }
+    }
+    auto it = std::lower_bound(m_selected.begin(), m_selected.end(), rel, pathLess);
+    bool modified = false;
+    if (checked) {
+        if (it == m_selected.end() || *it != rel) {
+            m_selected.insert(it, rel);
+            modified = true;
+        }
+    } else if (it != m_selected.end() && *it == rel) {
+        m_selected.erase(it);
+        modified = true;
+    }
+    if (modified) {
+        persist();
+        refreshCachedStates();
+        emit changed();
+    }
+}
+
+bool FileSelectionModel::isFileChecked(const QString &relativePath) const
+{
+    const QString rel = normalizeRelative(relativePath);
+    return std::binary_search(m_selected.begin(), m_selected.end(), rel, pathLess);
+}
+
+Qt::CheckState FileSelectionModel::stateForFiles(const QStringList &eligible) const
+{
+    if (eligible.isEmpty()) {
+        return Qt::Unchecked;
+    }
+    int checked = 0;
+    for (const QString &rel : eligible) {
+        if (std::binary_search(m_selected.begin(), m_selected.end(), rel, pathLess)) {
+            ++checked;
+        }
+    }
+    if (checked == 0) {
+        return Qt::Unchecked;
+    }
+    return checked == eligible.size() ? Qt::Checked : Qt::PartiallyChecked;
+}
+
+void FileSelectionModel::refreshCachedStates()
+{
+    if (m_stateCache.isEmpty()) {
+        return;
+    }
+    for (auto it = m_stateCache.begin(); it != m_stateCache.end(); ++it) {
+        const QString absDir = QDir(m_root).absoluteFilePath(it.key());
+        const auto files = m_eligibleCache.constFind(absDir);
+        if (files != m_eligibleCache.constEnd()) {
+            it.value() = stateForFiles(files.value());
+        }
+    }
+    emit folderStatesChanged();
+}
+
+Qt::CheckState FileSelectionModel::folderCheckState(const QString &relativeDir) const
+{
+    const QString rel = normalizeFolderRelative(relativeDir);
+    if (rel.isEmpty()) {
+        return Qt::Unchecked;
+    }
+    const auto cached = m_stateCache.constFind(rel);
+    if (cached != m_stateCache.constEnd()) {
+        return cached.value();
+    }
+    const QString absDir = QDir(m_root).absoluteFilePath(rel);
+    const auto eligible = m_eligibleCache.constFind(absDir);
+    if (eligible != m_eligibleCache.constEnd()) {
+        const Qt::CheckState state = stateForFiles(eligible.value());
+        m_stateCache.insert(rel, state);
+        return state;
+    }
+    // Never scan synchronously from model data() / view painting.
+    const_cast<FileSelectionModel *>(this)->enqueueScan({rel, false, false});
+    return Qt::Unchecked;
+}
+
+void FileSelectionModel::enqueueScan(const ScanRequest &incoming)
+{
+    ScanRequest request = incoming;
+    request.dir = normalizeFolderRelative(incoming.dir);
+    if (request.dir.isEmpty() || !m_worker) {
+        return;
+    }
+
+    // Deduplicate by folder; interactive requests always win over passive
+    // paint-triggered state requests for the same folder.
+    for (ScanRequest &queued : m_queue) {
+        if (queued.dir == request.dir) {
+            if (request.interactive || !queued.interactive) {
+                queued = request;
+            }
+            return;
+        }
+    }
+
+    if (m_scanRunning) {
+        if (request.interactive) {
+            // A user action supersedes the current passive (or older
+            // interactive) scan; passive paint requests never cancel it.
+            m_worker->cancel();
+            m_queue.prepend(request);
+        } else {
+            if (m_queue.size() > 64) {
+                m_queue.removeLast();
+            }
+            m_queue.append(request);
+        }
+        return;
+    }
+
+    m_inFlight = request;
+    m_scanRunning = true;
+    emit scanStarted(request.dir, request.interactive);
+    QMetaObject::invokeMethod(
+        m_worker, "scan", Qt::QueuedConnection,
+        Q_ARG(QString, m_root),
+        Q_ARG(QString, QDir(m_root).absoluteFilePath(request.dir)),
+        Q_ARG(QString, request.dir),
+        Q_ARG(bool, request.interactive),
+        Q_ARG(bool, request.checked));
+}
+
+void FileSelectionModel::startNextScan()
+{
+    if (m_queue.isEmpty()) {
+        m_scanRunning = false;
+        emit scanFinished();
+        return;
+    }
+    int index = 0;
+    if (!m_queue.at(0).interactive) {
+        for (int i = 1; i < m_queue.size(); ++i) {
+            if (m_queue.at(i).interactive) {
+                index = i;
+                break;
+            }
+        }
+    }
+    const ScanRequest next = m_queue.takeAt(index);
+    m_inFlight = next;
+    m_scanRunning = true;
+    emit scanStarted(next.dir, next.interactive);
+    QMetaObject::invokeMethod(
+        m_worker, "scan", Qt::QueuedConnection,
+        Q_ARG(QString, m_root),
+        Q_ARG(QString, QDir(m_root).absoluteFilePath(next.dir)),
+        Q_ARG(QString, next.dir),
+        Q_ARG(bool, next.interactive),
+        Q_ARG(bool, next.checked));
+}
+
+void FileSelectionModel::onScanFinished(const QString &absoluteDir,
+                                        const QString &relativeDir,
+                                        const QStringList &files,
+                                        bool applyCheck, bool checked,
+                                        bool canceled)
+{
+    // Keep m_scanRunning true while emitting signals so re-entrant paint
+    // requests enqueue instead of starting a second worker scan.
+    m_scanRunning = true;
+    if (canceled) {
+        startNextScan();
+        return;
+    }
+
+    m_eligibleCache.insert(absoluteDir, files);
+    m_stateCache.insert(relativeDir, stateForFiles(files));
+
+    if (applyCheck) {
+        if (checked) {
+            for (const QString &rel : files) {
+                auto it = std::lower_bound(m_selected.begin(), m_selected.end(),
+                                           rel, pathLess);
+                if (it == m_selected.end() || *it != rel) {
+                    m_selected.insert(it, rel);
+                }
+            }
+        } else {
+            QStringList remove = files;
+            std::sort(remove.begin(), remove.end(), pathLess);
+            QStringList kept;
+            kept.reserve(m_selected.size());
+            std::set_difference(m_selected.begin(), m_selected.end(),
+                                remove.begin(), remove.end(),
+                                std::back_inserter(kept), pathLess);
+            m_selected = kept;
+        }
+        persist();
+        refreshCachedStates();
+        emit changed();
+    } else {
+        emit folderStatesChanged();
+    }
+    emit scanFinished();
+    startNextScan();
+}
+
+void FileSelectionModel::setFolderChecked(const QString &relativeDir, bool checked)
+{
+    const QString rel = normalizeFolderRelative(relativeDir);
+    if (rel.isEmpty()) {
+        return;
+    }
+    const QString absDir = QDir(m_root).absoluteFilePath(rel);
+    const auto cached = m_eligibleCache.constFind(absDir);
+    if (cached != m_eligibleCache.constEnd()) {
+        const QStringList files = cached.value();
+        if (checked) {
+            for (const QString &file : files) {
+                auto it = std::lower_bound(m_selected.begin(), m_selected.end(),
+                                           file, pathLess);
+                if (it == m_selected.end() || *it != file) {
+                    m_selected.insert(it, file);
+                }
+            }
+        } else {
+            QStringList remove = files;
+            std::sort(remove.begin(), remove.end(), pathLess);
+            QStringList kept;
+            kept.reserve(m_selected.size());
+            std::set_difference(m_selected.begin(), m_selected.end(),
+                                remove.begin(), remove.end(),
+                                std::back_inserter(kept), pathLess);
+            m_selected = kept;
+        }
+        m_stateCache.insert(rel, stateForFiles(files));
+        persist();
+        refreshCachedStates();
+        emit changed();
+        return;
+    }
+    enqueueScan({rel, true, checked});
+}
+
+void FileSelectionModel::cancelPendingScan()
+{
+    m_queue.clear();
+    m_inFlight = {};
+    m_scanRunning = false;
+    if (m_worker) {
+        m_worker->cancel();
+    }
+}
+
+void FileSelectionModel::invalidateCache()
+{
+    cancelPendingScan();
+    m_eligibleCache.clear();
+    m_stateCache.clear();
+    m_statCache.clear();
+    emit folderStatesChanged();
+}
+
+QStringList FileSelectionModel::selectedFiles() const { return m_selected; }
+
+namespace {
+
+// Counts line breaks from raw bytes without decoding or UTF-8 validation.
+int countLinesFast(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return 0;
+    }
+    qint64 breaks = 0;
+    char last = 0;
+    bool prevCr = false;
+    bool hasContent = false;
+    while (!file.atEnd()) {
+        const QByteArray chunk = file.read(64 * 1024);
+        if (chunk.isEmpty()) {
+            break;
+        }
+        hasContent = true;
+        for (char c : chunk) {
+            if (c == '\r') {
+                ++breaks;
+                prevCr = true;
+            } else if (c == '\n') {
+                if (!prevCr) {
+                    ++breaks;
+                }
+                prevCr = false;
+            } else {
+                prevCr = false;
+            }
+            last = c;
+        }
+    }
+    if (!hasContent) {
+        return 0;
+    }
+    const bool endsWithBreak = (last == '\n' || last == '\r');
+    return static_cast<int>(breaks + (endsWithBreak ? 0 : 1));
+}
+
+} // namespace
+
+FileSelectionModel::Stats FileSelectionModel::stats() const
+{
+    Stats totals;
+    totals.fileCount = m_selected.size();
+    for (const QString &rel : m_selected) {
+        const QString abs = QDir(m_root).absoluteFilePath(rel);
+        const QFileInfo info(abs);
+        const qint64 mtime = info.lastModified().toMSecsSinceEpoch();
+        totals.totalBytes += info.size();
+        auto cached = m_statCache.constFind(abs);
+        if (cached != m_statCache.constEnd() && cached->size == info.size()
+            && cached->mtime == mtime) {
+            totals.totalLines += cached->lines;
+            continue;
+        }
+        const int lines = countLinesFast(abs);
+        m_statCache.insert(abs, {info.size(), mtime, lines});
+        totals.totalLines += lines;
+    }
+    return totals;
+}
+
+void FileSelectionModel::clear()
+{
+    if (m_selected.isEmpty()) {
+        return;
+    }
+    m_selected.clear();
+    persist();
+    refreshCachedStates();
+    emit changed();
+}
+
+QString FileSelectionModel::settingsKey() const
+{
+    const QByteArray hash = QCryptographicHash::hash(
+        m_root.toUtf8(), QCryptographicHash::Sha1);
+    return QStringLiteral("selection/%1").arg(QString::fromLatin1(hash.toHex()));
+}
+
+void FileSelectionModel::persist()
+{
+    if (!m_autoPersist || m_root.isEmpty()) {
+        return;
+    }
+    QJsonArray files;
+    for (const QString &rel : m_selected) {
+        files.append(rel);
+    }
+    QSettings settings;
+    settings.setValue(settingsKey(), QJsonDocument(QJsonObject{
+        {QStringLiteral("version"), 1},
+        {QStringLiteral("files"), files},
+    }).toJson(QJsonDocument::Compact));
+}
+
+void FileSelectionModel::restorePersisted()
+{
+    if (!m_autoPersist || m_root.isEmpty()) {
+        return;
+    }
+    QSettings settings;
+    const QByteArray json = settings.value(settingsKey()).toByteArray();
+    if (json.isEmpty()) {
+        return;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(json);
+    const QJsonArray files = doc.object().value(QStringLiteral("files")).toArray();
+    for (const QJsonValue &value : files) {
+        if (!value.isString()) {
+            continue;
+        }
+        const QString rel = normalizeRelative(value.toString());
+        if (rel.isEmpty() || TextFileIO::probeFile(QDir(m_root).absoluteFilePath(rel)).kind
+            != TextFileIO::FileKind::Text) {
+            continue;
+        }
+        auto it = std::lower_bound(m_selected.begin(), m_selected.end(), rel, pathLess);
+        if (it == m_selected.end() || *it != rel) {
+            m_selected.insert(it, rel);
+        }
+    }
+}
+
+bool FileSelectionModel::saveManifest(const QString &filePath, QString *error) const
+{
+    QJsonArray files;
+    for (const QString &rel : m_selected) {
+        files.append(rel);
+    }
+    QJsonObject object{
+        {QStringLiteral("version"), 1},
+        {QStringLiteral("rootName"), QFileInfo(m_root).fileName()},
+        {QStringLiteral("files"), files},
+    };
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (error) {
+            *error = file.errorString();
+        }
+        return false;
+    }
+    const QByteArray json = QJsonDocument(object).toJson(QJsonDocument::Indented);
+    if (file.write(json) != json.size() || !file.commit()) {
+        if (error) {
+            *error = file.errorString();
+        }
+        return false;
+    }
+    return true;
+}
+
+bool FileSelectionModel::loadManifest(const QString &filePath, QString *error)
+{
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (error) {
+            *error = file.errorString();
+        }
+        return false;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject()) {
+        if (error) {
+            *error = QStringLiteral("Invalid selection manifest JSON");
+        }
+        return false;
+    }
+    const QJsonArray files = doc.object().value(QStringLiteral("files")).toArray();
+    QStringList loaded;
+    for (const QJsonValue &value : files) {
+        if (!value.isString()) {
+            continue;
+        }
+        const QString rel = normalizeRelative(value.toString());
+        if (rel.isEmpty() || TextFileIO::probeFile(QDir(m_root).absoluteFilePath(rel)).kind
+            != TextFileIO::FileKind::Text) {
+            continue;
+        }
+        loaded.append(rel);
+    }
+    std::sort(loaded.begin(), loaded.end(), pathLess);
+    loaded.erase(std::unique(loaded.begin(), loaded.end()), loaded.end());
+    m_selected = loaded;
+    persist();
+    refreshCachedStates();
+    emit changed();
+    return true;
+}

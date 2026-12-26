@@ -1,3 +1,11 @@
+// Shared installer controller script — keep the three platform copies in
+// sync: Installer/Windows/config/controlscript.qs (canonical, this file),
+// Installer/MacOS/config/controlscript.qs,
+// Installer/Linux/config/controlscript.qs.
+// Detects an existing installation via its maintenancetool and prompts
+// before overwriting. Already branches on systemInfo.productType, so the
+// same file runs on every platform.
+
 // Controller script for CodeReviewBrowser installer
 
 function Controller()

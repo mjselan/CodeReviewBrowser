@@ -38,10 +38,12 @@ qt_standard_project_setup()
 set(CORE_SOURCES
     src/core/textfileio.cpp
     src/core/fileselectionmodel.cpp
+    src/core/folderscanworker.cpp
     src/core/codetreeexporter.cpp
     src/core/filewatchservice.cpp
     src/core/thememanager.cpp
     src/ui/mainwindow.cpp
+    src/ui/selectionproxymodel.cpp
     src/ui/foldertreepane.cpp
     src/ui/filelistpane.cpp
     src/ui/selectionsummarypane.cpp
@@ -51,10 +53,12 @@ set(CORE_SOURCES
 set(CORE_HEADERS
     src/core/textfileio.h
     src/core/fileselectionmodel.h
+    src/core/folderscanworker.h
     src/core/codetreeexporter.h
     src/core/filewatchservice.h
     src/core/thememanager.h
     src/ui/mainwindow.h
+    src/ui/selectionproxymodel.h
     src/ui/foldertreepane.h
     src/ui/filelistpane.h
     src/ui/selectionsummarypane.h
@@ -70,14 +74,14 @@ target_link_libraries(codereviewbrowser_core PUBLIC
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets)
-
-qt_add_executable(codereviewbrowser WIN32 src/main.cpp)
-target_link_libraries(codereviewbrowser PRIVATE codereviewbrowser_core)
 # Single source of truth for the release version: packagers, the About
 # dialog (via QCoreApplication::applicationVersion), and the installer
 # scripts all derive it from project(VERSION).
-target_compile_definitions(codereviewbrowser PRIVATE
+target_compile_definitions(codereviewbrowser_core PUBLIC
     "CODEREVIEWBROWSER_VERSION=\"${PROJECT_VERSION}\"")
+
+qt_add_executable(codereviewbrowser WIN32 src/main.cpp)
+target_link_libraries(codereviewbrowser PRIVATE codereviewbrowser_core)
 
 # A macOS build must be a real application bundle, rather than a bare
 # executable.  Qt's deployment tools (macdeployqt and the Installer Framework)
@@ -174,12 +178,70 @@ if(BUILD_TESTING)
         tests/test_core.cpp
         tests/test_textfileio.cpp
         tests/test_fileselectionmodel.cpp
-        tests/test_codetreeexporter.cpp)
+        tests/test_codetreeexporter.cpp
+        tests/test_selectionproxy.cpp)
     target_link_libraries(test_core PRIVATE codereviewbrowser_core Qt6::Test)
     add_test(NAME test_core COMMAND test_core)
     # The suite instantiates widgets; force a headless platform so it also
     # passes on CI runners and servers without a display.
-    set_tests_properties(test_core PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    # QT_FORCE_STDERR_LOGGING keeps Qt debug-build fatal messages on stderr
+    # instead of popping a modal "Microsoft Visual C++ Runtime Library" dialog.
+    set_tests_properties(test_core PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
+endif()
+
+# --- Local test/runtime dependencies -----------------------------------------
+# On Windows the build tree needs the Qt DLLs and platform plugins next to
+# the executables so ctest and a locally launched app work without relying
+# on QT_DIR/bin being on PATH. (On Linux/macOS the build-tree RPATH and
+# .app bundle already locate Qt.) The installer deploy scripts perform the
+# same job for the packaged runtime.
+if(WIN32)
+    get_filename_component(_qt6_cmake_root "${Qt6_DIR}" DIRECTORY)
+    get_filename_component(_qt6_prefix "${_qt6_cmake_root}/../.." ABSOLUTE)
+    find_program(WINDEPLOYQT_EXECUTABLE
+        NAMES windeployqt6 windeployqt
+        HINTS "${_qt6_prefix}/bin")
+    if(WINDEPLOYQT_EXECUTABLE)
+        # windeployqt stages the native 'windows' platform plugin, but ctest
+        # runs headless with QT_QPA_PLATFORM=offscreen and Qt only looks in the
+        # executable's platforms/ directory once it exists.
+        set(_qt6_platforms_dirs
+            "${_qt6_prefix}/plugins/platforms"
+            "${_qt6_prefix}/lib/qt6/plugins/platforms")
+        set(_headless_plugins "")
+        foreach(_dir IN LISTS _qt6_platforms_dirs)
+            if(IS_DIRECTORY "${_dir}")
+                file(GLOB _found "${_dir}/qoffscreen*.dll" "${_dir}/qminimal*.dll")
+                list(APPEND _headless_plugins ${_found})
+            endif()
+        endforeach()
+        function(deploy_qt_runtime_for_test target)
+            set(_commands
+                COMMAND "${WINDEPLOYQT_EXECUTABLE}"
+                    --dir "$<TARGET_FILE_DIR:${target}>"
+                    --no-translations
+                    --no-system-d3d-compiler
+                    --no-opengl-sw
+                    --no-compiler-runtime
+                    "$<TARGET_FILE:${target}>")
+            foreach(_plugin IN LISTS _headless_plugins)
+                list(APPEND _commands
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                        "${_plugin}" "$<TARGET_FILE_DIR:${target}>/platforms/")
+            endforeach()
+            add_custom_command(TARGET ${target} POST_BUILD
+                ${_commands}
+                COMMENT "Copying Qt runtime dependencies next to $<TARGET_NAME:${target}>"
+                VERBATIM)
+        endfunction()
+        deploy_qt_runtime_for_test(codereviewbrowser)
+        if(BUILD_TESTING)
+            deploy_qt_runtime_for_test(test_core)
+        endif()
+    else()
+        message(WARNING "windeployqt not found; run inside devcmd.bat or set QT_DIR/bin on PATH to test the built executables")
+    endif()
 endif()
 
 # --- Install rules (distro packagers, Flatpak, AppImage) --------------------

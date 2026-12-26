@@ -1,4 +1,11 @@
 /* ==========================================================================
+   Shared installer stylesheet — keep the three platform copies in sync:
+   Installer/Windows/config/style.qss (canonical, this file),
+   Installer/MacOS/config/style.qss,
+   Installer/Linux/config/style.qss.
+   ========================================================================== */
+
+/* ==========================================================================
    1. Base Text & Labels
    Fixes white-on-white text caused by OS Dark Theme on white wizard pages
    ========================================================================== */

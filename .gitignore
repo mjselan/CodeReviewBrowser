@@ -1,0 +1,24 @@
+# Build trees and generated dev environment
+/build/
+/out/
+/CMakeUserPresets.json
+
+# Generated application icon resources
+/resources/app.ico
+/resources/CodeReviewBrowser.icns
+
+# Staged installer payloads and built installers
+/Installer/Windows/packages/*/data/
+/Installer/MacOS/packages/*/data/
+/Installer/Linux/packages/*/data/
+/Installer/Windows/*-offline.exe
+/Installer/MacOS/*.dmg
+/Installer/Linux/*-offline.run
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+*.user
+*.swp
+.vs/
+.qtcreator/

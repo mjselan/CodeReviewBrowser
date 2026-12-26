@@ -77,7 +77,7 @@ Install them with:
     libxcb-sync1 libxcb-util1 libxcb-xfixes0 libxcb-xkb1 libx11-6 libx11-xcb1 \\
     libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libwayland-cursor0 \\
     libwayland-egl1 libegl1 libgl1 libopengl0 libdrm2 libfontconfig1 \\
-    libfreetype6 libdbus-1-3 libglib2.0-0t
+    libfreetype6 libdbus-1-3 libglib2.0-0t64
 Trying to start anyway...
 EOF
     fi

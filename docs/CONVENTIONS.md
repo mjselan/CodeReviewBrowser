@@ -1,4 +1,3 @@
---- START OF FILE CONVENTIONS.md ---
 # C++20 and Qt6 Coding Conventions for AI Agent
 
 You are an expert C++20 and Qt6 software engineer. Follow these strict conventions when writing or modifying code in this project:
@@ -21,18 +20,20 @@ You are an expert C++20 and Qt6 software engineer. Follow these strict conventio
 
 ## 4. CMake Build System
 - Do NOT invoke `moc`, `uic`, or `rcc` manually.
-- Assume the root `CMakeLists.txt` already contains:
-  `set(CMAKE_AUTOMOC ON)`
-  `set(CMAKE_AUTOUIC ON)`
-  `set(CMAKE_AUTORCC ON)`
+- `qt_standard_project_setup()` enables AUTOMOC/AUTOUIC/AUTORCC.
+- On Windows, a post-build step copies the Qt runtime DLLs and platform
+  plugins into `build/<preset>` next to `codereviewbrowser.exe` and
+  `test_core.exe` using `windeployqt`, so local runs and `ctest` do not
+  depend on `QT_DIR\bin` being on `PATH`. On Linux/macOS the build-tree
+  RPATH / `.app` bundle locates Qt. Installer packages stage their own
+  runtime via `Installer/*/*deploy*`.
 
 ## 5. Output Format
 - DO NOT apologize or explain the code.
-## Build Commands
 
 ## 6. CLI (from pwsh or cmd)
 ```cmd
-call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
-cmake --preset debug
-cmake --build --preset debug
---- END OF FILE CONVENTIONS.md ---
+tools\windows\devcmd.bat cmake --preset debug
+tools\windows\devcmd.bat cmake --build --preset debug
+tools\windows\devcmd.bat ctest --preset debug
+```
