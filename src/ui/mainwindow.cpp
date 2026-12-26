@@ -91,6 +91,12 @@ MainWindow::MainWindow(QWidget *parent)
     navBar->addAction(QStringLiteral("Up"), this, &MainWindow::navigateUp);
     navBar->addAction(QStringLiteral("Refresh"), this, &MainWindow::refreshViews);
 
+    m_readOnlyAction = new QAction(QStringLiteral("Read-Only"), this);
+    m_readOnlyAction->setCheckable(true);
+    m_readOnlyAction->setChecked(true);
+    navBar->addAction(m_readOnlyAction);
+    connect(m_readOnlyAction, &QAction::toggled, this, &MainWindow::setReadOnly);
+
     m_pathEdit = new QLineEdit(navBar);
     m_pathEdit->setPlaceholderText(QStringLiteral("Folder path..."));
     m_pathEdit->setClearButtonEnabled(true);
@@ -98,6 +104,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     buildMenus();
 
+    connect(m_theme, &ThemeManager::modeChanged, this,
+            [this](ThemeManager::Mode) { m_editorPane->refreshTheme(); });
     connect(m_pathEdit, &QLineEdit::returnPressed, this,
             &MainWindow::onPathSubmitted);
     connect(m_treePane, &FolderTreePane::folderActivated,
@@ -226,14 +234,15 @@ void MainWindow::buildMenus()
     fileMenu->addAction(QStringLiteral("&Copy codetree.txt"), this,
                         [this]() { exportBundle(true); });
     fileMenu->addSeparator();
-    fileMenu->addAction(QStringLiteral("&Save File"), QKeySequence::Save,
-                        this, [this]() {
-                            QString error;
-                            if (!saveCurrentFile(&error)) {
-                                QMessageBox::warning(this, QStringLiteral("Save failed"),
-                                                     error);
-                            }
-                        });
+    m_saveAction = fileMenu->addAction(QStringLiteral("&Save File"),
+                                       QKeySequence::Save, this, [this]() {
+                                           QString error;
+                                           if (!saveCurrentFile(&error)) {
+                                               QMessageBox::warning(
+                                                   this, QStringLiteral("Save failed"),
+                                                   error);
+                                           }
+                                       });
     fileMenu->addAction(QStringLiteral("E&xit"), this, &QWidget::close);
 
     auto *viewMenu = menuBar()->addMenu(QStringLiteral("&View"));
@@ -254,6 +263,7 @@ void MainWindow::buildMenus()
                         QKeySequence(QStringLiteral("Ctrl+0")),
                         this, [this]() { setZoomPercent(100); });
     viewMenu->addSeparator();
+    viewMenu->addAction(m_readOnlyAction);
     viewMenu->addAction(m_summaryDock->toggleViewAction());
 
     auto *themeMenu = viewMenu->addMenu(QStringLiteral("&Theme"));
@@ -607,10 +617,20 @@ void MainWindow::setThemeMode(ThemeManager::Mode mode)
     m_theme->setMode(mode);
 }
 
+void MainWindow::setReadOnly(bool readOnly)
+{
+    m_editorPane->setReadOnly(readOnly);
+    if (m_saveAction) {
+        m_saveAction->setEnabled(!readOnly);
+    }
+    updateStatus();
+}
+
 void MainWindow::updateStatus()
 {
     const auto stats = m_selectionStats;
     const QString parts[] = {
+        m_editorPane->isReadOnly() ? QStringLiteral("RO") : QString(),
         QStringLiteral("Ln %1, Col %2")
             .arg(m_editorPane->cursorLine())
             .arg(m_editorPane->cursorColumn()),
@@ -645,6 +665,8 @@ void MainWindow::readSettings()
                          ? static_cast<ThemeManager::Mode>(savedTheme)
                          : ThemeManager::Mode::System);
     setZoomPercent(settings.value(QStringLiteral("zoom"), 100).toInt());
+    setReadOnly(settings.value(QStringLiteral("readOnly"), true).toBool());
+    m_readOnlyAction->setChecked(m_editorPane->isReadOnly());
     m_recentFolders = settings.value(QStringLiteral("recentFolders")).toStringList();
     populateRecentMenu();
     const QString lastRoot = settings.value(QStringLiteral("lastRoot")).toString();
@@ -663,6 +685,7 @@ void MainWindow::writeSettings()
     settings.setValue(QStringLiteral("splitterState"), m_splitter->saveState());
     settings.setValue(QStringLiteral("theme"), static_cast<int>(m_theme->mode()));
     settings.setValue(QStringLiteral("zoom"), m_editorPane->zoomPercent());
+    settings.setValue(QStringLiteral("readOnly"), m_editorPane->isReadOnly());
     settings.setValue(QStringLiteral("recentFolders"), m_recentFolders);
     settings.setValue(QStringLiteral("lastRoot"), m_root);
 }

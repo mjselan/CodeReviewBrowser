@@ -1,6 +1,10 @@
 #include "texteditorpane.h"
 
+#include "core/codetreeexporter.h"
+#include "ui/codehighlighter.h"
+
 #include <QDragEnterEvent>
+#include <QEvent>
 #include <QDropEvent>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -8,6 +12,7 @@
 #include <QMimeData>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QPalette>
 #include <QPlainTextEdit>
 #include <QResizeEvent>
 #include <QStackedWidget>
@@ -46,8 +51,18 @@ public:
 
 signals:
     void zoomRequested(int steps);
+    void darkModeChanged(bool dark);
 
 protected:
+    void changeEvent(QEvent *event) override
+    {
+        QPlainTextEdit::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange
+            || event->type() == QEvent::ApplicationPaletteChange) {
+            emit darkModeChanged(palette().color(QPalette::Base).lightnessF() < 0.5);
+        }
+    }
+
     bool canInsertFromMimeData(const QMimeData *mime) const override
     {
         return !mime->hasUrls() && QPlainTextEdit::canInsertFromMimeData(mime);
@@ -189,8 +204,14 @@ TextEditorPane::TextEditorPane(QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(m_stack);
 
+    m_highlighter = new CodeHighlighter(m_editor->document());
+    m_highlighter->setDarkMode(
+        m_editor->palette().color(QPalette::Base).lightnessF() < 0.5);
+
     connect(static_cast<CodeEditor *>(m_editor), &CodeEditor::zoomRequested,
             this, &TextEditorPane::zoomDeltaRequested);
+    connect(static_cast<CodeEditor *>(m_editor), &CodeEditor::darkModeChanged,
+            m_highlighter, &CodeHighlighter::setDarkMode);
     connect(m_editor, &QPlainTextEdit::modificationChanged, this, [this](bool dirty) {
         emit dirtyChanged(dirty);
         emit statusChanged();
@@ -212,6 +233,10 @@ bool TextEditorPane::loadFile(const QString &filePath, QString *error)
     m_previewAvailable = false;
 
     if (doc.error.isEmpty() && !doc.binary && !doc.tooLarge) {
+        // Configure the highlighter before feeding the document so the text is
+        // highlighted exactly once; skip very large files to keep preview fast.
+        m_highlighter->setEnabled(doc.byteSize <= 4 * 1024 * 1024);
+        m_highlighter->setLanguage(CodeTreeExporter::fenceLanguage(filePath));
         m_editor->setPlainText(doc.text);
         m_editor->setDocumentTitle(filePath);
         m_editor->document()->setModified(false);
@@ -247,6 +272,15 @@ bool TextEditorPane::loadFile(const QString &filePath, QString *error)
 
 bool TextEditorPane::save(QString *error)
 {
+    if (error) {
+        error->clear();
+    }
+    if (m_editor->isReadOnly()) {
+        if (error) {
+            *error = QStringLiteral("Read-only mode — unlock editing before saving");
+        }
+        return false;
+    }
     if (!m_previewAvailable || m_filePath.isEmpty()) {
         if (error) {
             *error = QStringLiteral("No editable document loaded");
@@ -276,6 +310,7 @@ QString TextEditorPane::filePath() const { return m_filePath; }
 
 void TextEditorPane::clear()
 {
+    m_highlighter->setLanguage(QString());
     m_filePath.clear();
     m_byteSize = 0;
     m_previewAvailable = false;
@@ -299,6 +334,23 @@ void TextEditorPane::setZoomPercent(int percent)
 }
 
 int TextEditorPane::zoomPercent() const { return m_zoomPercent; }
+
+void TextEditorPane::setReadOnly(bool readOnly)
+{
+    m_editor->setReadOnly(readOnly);
+}
+
+bool TextEditorPane::isReadOnly() const
+{
+    return m_editor->isReadOnly();
+}
+
+void TextEditorPane::refreshTheme()
+{
+    m_highlighter->setDarkMode(
+        m_editor->palette().color(QPalette::Base).lightnessF() < 0.5);
+}
+
 QString TextEditorPane::encodingLabel() const
 {
     return m_previewAvailable ? TextFileIO::encodingLabel(m_encoding) : QString();

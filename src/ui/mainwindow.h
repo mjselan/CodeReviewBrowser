@@ -51,6 +51,7 @@ private slots:
     void exportBundle(bool toClipboard);
     void setZoomPercent(int percent);
     void setThemeMode(ThemeManager::Mode mode);
+    void setReadOnly(bool readOnly);
 
 private:
     bool applyRoot(const QString &path, bool pushHistory = true);
@@ -77,6 +78,8 @@ private:
     QLineEdit *m_pathEdit = nullptr;
     QAction *m_backAction = nullptr;
     QAction *m_forwardAction = nullptr;
+    QAction *m_saveAction = nullptr;
+    QAction *m_readOnlyAction = nullptr;
     QMenu *m_recentMenu = nullptr;
     QProgressDialog *m_scanProgress = nullptr;
 

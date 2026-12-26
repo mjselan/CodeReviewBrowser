@@ -4,6 +4,7 @@ int runTextFileIOTests(int argc, char *argv[]);
 int runFileSelectionModelTests(int argc, char *argv[]);
 int runCodeTreeExporterTests(int argc, char *argv[]);
 int runSelectionProxyTests(int argc, char *argv[]);
+int runCodeHighlighterTests(int argc, char *argv[]);
 
 int main(int argc, char *argv[])
 {
@@ -13,5 +14,6 @@ int main(int argc, char *argv[])
     failures |= runFileSelectionModelTests(argc, argv);
     failures |= runCodeTreeExporterTests(argc, argv);
     failures |= runSelectionProxyTests(argc, argv);
+    failures |= runCodeHighlighterTests(argc, argv);
     return failures;
 }

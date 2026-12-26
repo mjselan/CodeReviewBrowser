@@ -51,6 +51,7 @@ set(CORE_SOURCES
     src/ui/filelistpane.cpp
     src/ui/selectionsummarypane.cpp
     src/ui/texteditorpane.cpp
+    src/ui/codehighlighter.cpp
     src/appicons.cpp)
 
 set(CORE_HEADERS
@@ -69,6 +70,7 @@ set(CORE_HEADERS
     src/ui/filelistpane.h
     src/ui/selectionsummarypane.h
     src/ui/texteditorpane.h
+    src/ui/codehighlighter.h
     src/appicons.h)
 
 # Everything except main() lives in a static library so the application
@@ -185,7 +187,8 @@ if(BUILD_TESTING)
         tests/test_textfileio.cpp
         tests/test_fileselectionmodel.cpp
         tests/test_codetreeexporter.cpp
-        tests/test_selectionproxy.cpp)
+        tests/test_selectionproxy.cpp
+        tests/test_codehighlighter.cpp)
     target_link_libraries(test_core PRIVATE codereviewbrowser_core Qt6::Test)
     add_test(NAME test_core COMMAND test_core)
     # The suite instantiates widgets; force a headless platform so it also

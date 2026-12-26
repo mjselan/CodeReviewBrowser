@@ -125,6 +125,15 @@ QString fenceLanguage(const QString &filePath)
         {QStringLiteral("css"), QStringLiteral("css")},
         {QStringLiteral("sql"), QStringLiteral("sql")},
         {QStringLiteral("cmake"), QStringLiteral("cmake")},
+        {QStringLiteral("toml"), QStringLiteral("ini")},
+        {QStringLiteral("ps1"), QStringLiteral("ps1")},
+        {QStringLiteral("cs"), QStringLiteral("cs")},
+        {QStringLiteral("rs"), QStringLiteral("rs")},
+        {QStringLiteral("go"), QStringLiteral("go")},
+        {QStringLiteral("java"), QStringLiteral("java")},
+        {QStringLiteral("pro"), QStringLiteral("pro")},
+        {QStringLiteral("cmd"), QStringLiteral("bat")},
+        {QStringLiteral("markdown"), QStringLiteral("md")},
     };
     return languages.value(ext);
 }

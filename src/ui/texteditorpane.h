@@ -4,6 +4,7 @@
 
 #include <QWidget>
 
+class CodeHighlighter;
 class QLabel;
 class QPlainTextEdit;
 class QStackedWidget;
@@ -21,6 +22,9 @@ public:
     void clear();
     void setZoomPercent(int percent);
     int zoomPercent() const;
+    void setReadOnly(bool readOnly);
+    bool isReadOnly() const;
+    void refreshTheme();
     bool isPreviewAvailable() const { return m_previewAvailable; }
 
     QString encodingLabel() const;
@@ -39,6 +43,7 @@ signals:
 private:
     QStackedWidget *m_stack = nullptr;
     QPlainTextEdit *m_editor = nullptr;
+    CodeHighlighter *m_highlighter = nullptr;
     QLabel *m_placeholder = nullptr;
     QString m_filePath;
     TextFileIO::Document m_document;
