@@ -80,6 +80,7 @@ private:
     QAction *m_forwardAction = nullptr;
     QAction *m_saveAction = nullptr;
     QAction *m_readOnlyAction = nullptr;
+    QAction *m_previewAction = nullptr;
     QMenu *m_recentMenu = nullptr;
     QProgressDialog *m_scanProgress = nullptr;
 

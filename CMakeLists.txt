@@ -188,7 +188,8 @@ if(BUILD_TESTING)
         tests/test_fileselectionmodel.cpp
         tests/test_codetreeexporter.cpp
         tests/test_selectionproxy.cpp
-        tests/test_codehighlighter.cpp)
+        tests/test_codehighlighter.cpp
+        tests/test_markdownpreview.cpp)
     target_link_libraries(test_core PRIVATE codereviewbrowser_core Qt6::Test)
     add_test(NAME test_core COMMAND test_core)
     # The suite instantiates widgets; force a headless platform so it also

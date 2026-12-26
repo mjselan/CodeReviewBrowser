@@ -97,6 +97,15 @@ MainWindow::MainWindow(QWidget *parent)
     navBar->addAction(m_readOnlyAction);
     connect(m_readOnlyAction, &QAction::toggled, this, &MainWindow::setReadOnly);
 
+    m_previewAction = new QAction(QStringLiteral("Preview"), this);
+    m_previewAction->setCheckable(true);
+    m_previewAction->setToolTip(
+        QStringLiteral("Toggle rendered Markdown preview"));
+    navBar->addAction(m_previewAction);
+    connect(m_previewAction, &QAction::toggled, this, [this](bool enabled) {
+        m_editorPane->setMarkdownPreviewEnabled(enabled);
+    });
+
     m_pathEdit = new QLineEdit(navBar);
     m_pathEdit->setPlaceholderText(QStringLiteral("Folder path..."));
     m_pathEdit->setClearButtonEnabled(true);
@@ -166,6 +175,17 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_editorPane, &TextEditorPane::zoomDeltaRequested, this,
             [this](int steps) {
                 setZoomPercent(m_editorPane->zoomPercent() + steps * 10);
+            });
+    connect(m_editorPane, &TextEditorPane::localLinkRequested, this,
+            &MainWindow::openFile);
+    connect(m_editorPane, &TextEditorPane::markdownStateChanged, this,
+            [this]() {
+                const bool markdown = m_editorPane->isCurrentFileMarkdown();
+                m_previewAction->setEnabled(markdown);
+                if (!markdown && m_previewAction->isChecked()) {
+                    m_previewAction->setChecked(false);
+                }
+                updateStatus();
             });
     connect(m_watcher, &FileWatchService::directoriesChanged, this, [this]() {
         m_selection->invalidateCache();
@@ -264,6 +284,7 @@ void MainWindow::buildMenus()
                         this, [this]() { setZoomPercent(100); });
     viewMenu->addSeparator();
     viewMenu->addAction(m_readOnlyAction);
+    viewMenu->addAction(m_previewAction);
     viewMenu->addAction(m_summaryDock->toggleViewAction());
 
     auto *themeMenu = viewMenu->addMenu(QStringLiteral("&Theme"));
@@ -631,6 +652,9 @@ void MainWindow::updateStatus()
     const auto stats = m_selectionStats;
     const QString parts[] = {
         m_editorPane->isReadOnly() ? QStringLiteral("RO") : QString(),
+        m_editorPane->isShowingMarkdownPreview()
+            ? QStringLiteral("MD Preview")
+            : QString(),
         QStringLiteral("Ln %1, Col %2")
             .arg(m_editorPane->cursorLine())
             .arg(m_editorPane->cursorColumn()),
@@ -667,6 +691,11 @@ void MainWindow::readSettings()
     setZoomPercent(settings.value(QStringLiteral("zoom"), 100).toInt());
     setReadOnly(settings.value(QStringLiteral("readOnly"), true).toBool());
     m_readOnlyAction->setChecked(m_editorPane->isReadOnly());
+    const bool previewDefault = true;
+    const bool previewEnabled =
+        settings.value(QStringLiteral("markdownPreview"), previewDefault).toBool();
+    m_editorPane->setMarkdownPreviewEnabled(previewEnabled);
+    m_previewAction->setChecked(m_editorPane->isMarkdownPreviewEnabled());
     m_recentFolders = settings.value(QStringLiteral("recentFolders")).toStringList();
     populateRecentMenu();
     const QString lastRoot = settings.value(QStringLiteral("lastRoot")).toString();
@@ -686,6 +715,8 @@ void MainWindow::writeSettings()
     settings.setValue(QStringLiteral("theme"), static_cast<int>(m_theme->mode()));
     settings.setValue(QStringLiteral("zoom"), m_editorPane->zoomPercent());
     settings.setValue(QStringLiteral("readOnly"), m_editorPane->isReadOnly());
+    settings.setValue(
+        QStringLiteral("markdownPreview"), m_editorPane->isMarkdownPreviewEnabled());
     settings.setValue(QStringLiteral("recentFolders"), m_recentFolders);
     settings.setValue(QStringLiteral("lastRoot"), m_root);
 }
