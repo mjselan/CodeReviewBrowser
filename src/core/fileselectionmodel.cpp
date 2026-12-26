@@ -1,6 +1,8 @@
 #include "fileselectionmodel.h"
 
+#include "core/fileopsworker.h"
 #include "core/folderscanworker.h"
+#include "core/pathutil.h"
 #include "core/textfileio.h"
 
 #include <QCryptographicHash>
@@ -34,7 +36,9 @@ bool pathLess(const QString &lhs, const QString &rhs)
 FileSelectionModel::FileSelectionModel(QObject *parent)
     : QObject(parent),
       m_scanThread(new QThread(this)),
-      m_worker(new FolderScanWorker)
+      m_worker(new FolderScanWorker),
+      m_opsThread(new QThread(this)),
+      m_opsWorker(new FileOpsWorker)
 {
     m_worker->moveToThread(m_scanThread);
     connect(m_scanThread, &QThread::finished, m_worker, &QObject::deleteLater);
@@ -43,13 +47,31 @@ FileSelectionModel::FileSelectionModel(QObject *parent)
     connect(m_worker, &FolderScanWorker::finished,
             this, &FileSelectionModel::onScanFinished);
     m_scanThread->start();
+
+    m_opsWorker->moveToThread(m_opsThread);
+    connect(m_opsThread, &QThread::finished, m_opsWorker, &QObject::deleteLater);
+    connect(m_opsWorker, &FileOpsWorker::statsComputed,
+            this, &FileSelectionModel::onStatsComputed);
+    connect(m_opsWorker, &FileOpsWorker::exportComputed,
+            this, &FileSelectionModel::onExportComputed);
+    connect(m_opsWorker, &FileOpsWorker::manifestLoaded,
+            this, &FileSelectionModel::onManifestLoaded);
+    m_opsThread->start();
+
+    connect(this, &FileSelectionModel::changed,
+            this, &FileSelectionModel::requestStats);
 }
 
 FileSelectionModel::~FileSelectionModel()
 {
     cancelPendingScan();
+    if (m_opsWorker) {
+        m_opsWorker->setWanted(0);
+    }
     m_scanThread->quit();
     m_scanThread->wait();
+    m_opsThread->quit();
+    m_opsThread->wait();
 }
 
 void FileSelectionModel::setRoot(const QString &root)
@@ -61,13 +83,19 @@ void FileSelectionModel::setRoot(const QString &root)
         return;
     }
     cancelPendingScan();
+    if (m_opsWorker) {
+        m_opsWorker->setWanted(0);
+    }
     m_root = canonical;
     m_selected.clear();
+    m_cachedStats = {};
     m_eligibleCache.clear();
     m_stateCache.clear();
-    restorePersisted();
+    m_restoring = false;
+    restorePersisted(); // reads QSettings only; file filtering runs on worker
     emit changed();
     emit folderStatesChanged();
+    requestStats();
 }
 
 QString FileSelectionModel::normalizeRelative(const QString &path) const
@@ -80,9 +108,11 @@ QString FileSelectionModel::normalizeRelative(const QString &path) const
         const QString absolute = QFileInfo(cleaned).isAbsolute()
                                      ? QDir::cleanPath(cleaned)
                                      : QDir::cleanPath(QDir(m_root).absoluteFilePath(cleaned));
+        if (!PathUtil::isWithinRoot(m_root, absolute)) {
+            return {};
+        }
         cleaned = QDir(m_root).relativeFilePath(absolute);
-        if (cleaned == QStringLiteral("..") || cleaned.startsWith(QStringLiteral("../"))
-            || QDir::isAbsolutePath(cleaned)) {
+        if (!PathUtil::isSafeRelative(cleaned)) {
             return {};
         }
     }
@@ -90,10 +120,7 @@ QString FileSelectionModel::normalizeRelative(const QString &path) const
     while (cleaned.startsWith(QStringLiteral("./"))) {
         cleaned = cleaned.mid(2);
     }
-    if (cleaned.isEmpty() || cleaned == QStringLiteral(".")) {
-        return {};
-    }
-    return cleaned;
+    return PathUtil::isSafeRelative(cleaned) ? cleaned : QString();
 }
 
 QString FileSelectionModel::normalizeFolderRelative(const QString &path) const
@@ -395,7 +422,9 @@ void FileSelectionModel::invalidateCache()
     cancelPendingScan();
     m_eligibleCache.clear();
     m_stateCache.clear();
-    m_statCache.clear();
+    if (m_opsWorker) {
+        QMetaObject::invokeMethod(m_opsWorker, "clearStatCache");
+    }
     for (const ScanRequest &request : pending) {
         enqueueScan(request);
     }
@@ -404,69 +433,91 @@ void FileSelectionModel::invalidateCache()
 
 QStringList FileSelectionModel::selectedFiles() const { return m_selected; }
 
-namespace {
-
-// Counts line breaks from raw bytes without decoding or UTF-8 validation.
-int countLinesFast(const QString &path)
+void FileSelectionModel::requestStats()
 {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return 0;
+    if (!m_opsWorker || m_restoring) {
+        return;
     }
-    qint64 breaks = 0;
-    char last = 0;
-    bool prevCr = false;
-    bool hasContent = false;
-    while (!file.atEnd()) {
-        const QByteArray chunk = file.read(64 * 1024);
-        if (chunk.isEmpty()) {
-            break;
-        }
-        hasContent = true;
-        for (char c : chunk) {
-            if (c == '\r') {
-                ++breaks;
-                prevCr = true;
-            } else if (c == '\n') {
-                if (!prevCr) {
-                    ++breaks;
-                }
-                prevCr = false;
-            } else {
-                prevCr = false;
-            }
-            last = c;
-        }
-    }
-    if (!hasContent) {
-        return 0;
-    }
-    const bool endsWithBreak = (last == '\n' || last == '\r');
-    return static_cast<int>(breaks + (endsWithBreak ? 0 : 1));
+    m_activeOpsId = ++m_lastOpsId;
+    m_opsWorker->setWanted(m_activeOpsId);
+    QMetaObject::invokeMethod(m_opsWorker, "computeStats", Qt::QueuedConnection,
+                              Q_ARG(QString, m_root),
+                              Q_ARG(QStringList, m_selected),
+                              Q_ARG(quint64, m_activeOpsId));
 }
 
-} // namespace
-
-FileSelectionModel::Stats FileSelectionModel::stats() const
+void FileSelectionModel::requestExport(const QString &outputPath,
+                                       bool toClipboard)
 {
-    Stats totals;
-    totals.fileCount = m_selected.size();
-    for (const QString &rel : m_selected) {
-        const QString abs = QDir(m_root).absoluteFilePath(rel);
-        const QFileInfo info(abs);
-        const qint64 mtime = info.lastModified().toMSecsSinceEpoch();
-        totals.totalBytes += info.size();
-        auto cached = m_statCache.constFind(abs);
-        if (cached != m_statCache.constEnd() && cached->size == info.size()
-            && cached->mtime == mtime) {
-            totals.totalLines += cached->lines;
-            continue;
-        }
-        const int lines = countLinesFast(abs);
-        m_statCache.insert(abs, {info.size(), mtime, lines});
-        totals.totalLines += lines;
+    if (!m_opsWorker) {
+        return;
     }
-    return totals;
+    m_activeOpsId = ++m_lastOpsId;
+    m_opsWorker->setWanted(m_activeOpsId);
+    QMetaObject::invokeMethod(m_opsWorker, "exportBundle", Qt::QueuedConnection,
+                              Q_ARG(QString, m_root),
+                              Q_ARG(QStringList, m_selected),
+                              Q_ARG(QString, outputPath),
+                              Q_ARG(bool, toClipboard),
+                              Q_ARG(quint64, m_activeOpsId));
+}
+
+void FileSelectionModel::requestLoadManifest(const QString &filePath)
+{
+    if (!m_opsWorker) {
+        return;
+    }
+    m_activeOpsId = ++m_lastOpsId;
+    m_opsWorker->setWanted(m_activeOpsId);
+    QMetaObject::invokeMethod(m_opsWorker, "loadManifest", Qt::QueuedConnection,
+                              Q_ARG(QString, m_root),
+                              Q_ARG(QString, filePath),
+                              Q_ARG(quint64, m_activeOpsId));
+}
+
+void FileSelectionModel::onStatsComputed(int fileCount, qint64 totalBytes,
+                                         qint64 totalLines, quint64 id)
+{
+    if (id != m_activeOpsId) {
+        return;
+    }
+    m_cachedStats = {fileCount, totalBytes, totalLines};
+    emit statsReady(m_cachedStats);
+}
+
+void FileSelectionModel::onExportComputed(
+    const CodeTreeExporter::Result &result, bool toClipboard,
+    const QString &error, quint64 id)
+{
+    if (id != m_activeOpsId) {
+        return;
+    }
+    emit exportReady(result, toClipboard, error);
+}
+
+void FileSelectionModel::onManifestLoaded(const QStringList &files,
+                                          const QString &error, quint64 id)
+{
+    if (m_restoring && id == m_activeFilterId) {
+        m_restoring = false;
+        if (error.isEmpty()) {
+            m_selected = files;
+            persist();
+            refreshCachedStates();
+            emit changed(); // triggers requestStats()
+        }
+        return;
+    }
+    if (id != m_activeOpsId) {
+        return;
+    }
+    if (error.isEmpty()) {
+        m_selected = files;
+        persist();
+        refreshCachedStates();
+        emit changed();
+    }
+    emit manifestLoadReady(files, error);
 }
 
 void FileSelectionModel::clear()
@@ -513,22 +564,22 @@ void FileSelectionModel::restorePersisted()
     if (json.isEmpty()) {
         return;
     }
+    // Collect candidates only; filtering against disk happens on the worker.
+    QStringList candidates;
     const QJsonDocument doc = QJsonDocument::fromJson(json);
     const QJsonArray files = doc.object().value(QStringLiteral("files")).toArray();
     for (const QJsonValue &value : files) {
-        if (!value.isString()) {
-            continue;
-        }
-        const QString rel = normalizeRelative(value.toString());
-        if (rel.isEmpty() || TextFileIO::probeFile(QDir(m_root).absoluteFilePath(rel)).kind
-            != TextFileIO::FileKind::Text) {
-            continue;
-        }
-        auto it = std::lower_bound(m_selected.begin(), m_selected.end(), rel, pathLess);
-        if (it == m_selected.end() || *it != rel) {
-            m_selected.insert(it, rel);
+        if (value.isString()) {
+            candidates.append(value.toString());
         }
     }
+    m_restoring = true;
+    m_activeFilterId = ++m_lastOpsId;
+    m_opsWorker->setWanted(m_activeFilterId);
+    QMetaObject::invokeMethod(m_opsWorker, "filterSelection", Qt::QueuedConnection,
+                              Q_ARG(QString, m_root),
+                              Q_ARG(QStringList, candidates),
+                              Q_ARG(quint64, m_activeOpsId));
 }
 
 bool FileSelectionModel::saveManifest(const QString &filePath, QString *error) const
@@ -559,40 +610,4 @@ bool FileSelectionModel::saveManifest(const QString &filePath, QString *error) c
     return true;
 }
 
-bool FileSelectionModel::loadManifest(const QString &filePath, QString *error)
-{
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly)) {
-        if (error) {
-            *error = file.errorString();
-        }
-        return false;
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isObject()) {
-        if (error) {
-            *error = QStringLiteral("Invalid selection manifest JSON");
-        }
-        return false;
-    }
-    const QJsonArray files = doc.object().value(QStringLiteral("files")).toArray();
-    QStringList loaded;
-    for (const QJsonValue &value : files) {
-        if (!value.isString()) {
-            continue;
-        }
-        const QString rel = normalizeRelative(value.toString());
-        if (rel.isEmpty() || TextFileIO::probeFile(QDir(m_root).absoluteFilePath(rel)).kind
-            != TextFileIO::FileKind::Text) {
-            continue;
-        }
-        loaded.append(rel);
-    }
-    std::sort(loaded.begin(), loaded.end(), pathLess);
-    loaded.erase(std::unique(loaded.begin(), loaded.end()), loaded.end());
-    m_selected = loaded;
-    persist();
-    refreshCachedStates();
-    emit changed();
-    return true;
-}
+

@@ -2,6 +2,7 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QSaveFile>
 #include <QStringConverter>
 #include <QStringDecoder>
@@ -72,19 +73,65 @@ bool isUtf8Valid(const QByteArray &data)
     return true;
 }
 
-QString decodeLatin1(const QByteArray &data)
+// Windows-1252 replacements for C1 control bytes 0x80..0x9F (undefined slots
+// map to their identical Unicode code point so they round-trip).
+constexpr char16_t kCp1252High[32]{
+    0x20ac, 0x0081, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021,
+    0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008d, 0x017d, 0x008f,
+    0x0090, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
+    0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x009d, 0x017e, 0x0178,
+};
+
+QString decodeWindows1252(const QByteArray &data)
 {
-    // Qt builds with ICU can decode Windows-1252; otherwise fall back to
-    // Latin-1 so 8-bit text files round-trip without corruption.
-    if (auto encoding = QStringConverter::encodingForName("windows-1252")) {
-        QStringDecoder decoder(*encoding);
-        const QString text = decoder.decode(data);
-        if (!decoder.hasError()) {
+    // Qt's ICU-backed codec handles Windows-1252 when available.
+    QStringDecoder icu(QStringLiteral("windows-1252"));
+    if (icu.isValid()) {
+        const QString text = icu.decode(data);
+        if (!icu.hasError()) {
             return text;
         }
     }
-    QStringDecoder decoder(QStringConverter::Latin1);
-    return decoder.decode(data);
+    QString text;
+    text.reserve(data.size());
+    for (unsigned char b : data) {
+        text += b < 0x80 || b >= 0xa0 ? QChar(b)
+                                      : QChar(kCp1252High[b - 0x80]);
+    }
+    return text;
+}
+
+bool encodeWindows1252(const QString &text, QByteArray *out)
+{
+    QStringEncoder icu(QStringLiteral("windows-1252"));
+    if (icu.isValid()) {
+        *out = icu.encode(text);
+        if (!icu.hasError()) {
+            return true;
+        }
+    }
+    QByteArray encoded;
+    encoded.reserve(text.size());
+    for (QChar ch : text) {
+        const ushort cp = ch.unicode();
+        if (cp < 0x80 || (cp >= 0xa0 && cp <= 0xff)) {
+            encoded.append(static_cast<char>(cp));
+            continue;
+        }
+        int found = -1;
+        for (int i = 0; i < 32; ++i) {
+            if (kCp1252High[i] == cp) {
+                found = 0x80 + i;
+                break;
+            }
+        }
+        if (found < 0) {
+            return false;
+        }
+        encoded.append(static_cast<char>(found));
+    }
+    *out = encoded;
+    return true;
 }
 
 bool encodeText(const QString &text, Encoding encoding, QByteArray *out)
@@ -105,18 +152,8 @@ bool encodeText(const QString &text, Encoding encoding, QByteArray *out)
         *out = QByteArray(kUtf16BeBom, 2) + encoder.encode(text);
         return !encoder.hasError();
     }
-    case Encoding::Latin1: {
-        if (auto encodingForName = QStringConverter::encodingForName("windows-1252")) {
-            QStringEncoder encoder(*encodingForName);
-            *out = encoder.encode(text);
-            if (!encoder.hasError()) {
-                return true;
-            }
-        }
-        QStringEncoder encoder(QStringConverter::Latin1);
-        *out = encoder.encode(text);
-        return !encoder.hasError();
-    }
+    case Encoding::Latin1:
+        return encodeWindows1252(text, out);
     case Encoding::Utf8:
         break;
     }
@@ -160,20 +197,48 @@ QString applyLineEndings(QString text, LineEnding ending)
     return text;
 }
 
-QString applyLineEndings(const QString &text, const QVector<LineEnding> &endings)
+QString endingString(LineEnding ending)
 {
+    if (ending == LineEnding::Crlf) {
+        return QStringLiteral("\r\n");
+    }
+    if (ending == LineEnding::Cr) {
+        return QStringLiteral("\r");
+    }
+    return QStringLiteral("\n");
+}
+
+// Aligns original Mixed endings by the content of the line preceding each
+// break, so inserting or deleting lines elsewhere does not shift endings to
+// the wrong lines. New lines use the most frequent original ending.
+QString applyLineEndings(const QString &text, const Document &doc)
+{
+    if (doc.lineEnding != LineEnding::Mixed) {
+        return applyLineEndings(text, doc.lineEnding);
+    }
+
+    QHash<QString, LineEnding> endingAfterLine;
+    QHash<LineEnding, int> counts;
+    const QStringList originalLines = doc.text.split(u'\n');
+    for (qsizetype i = 0;
+         i < doc.lineEndings.size() && i < originalLines.size(); ++i) {
+        endingAfterLine.insert(originalLines[i], doc.lineEndings[i]);
+        ++counts[doc.lineEndings[i]];
+    }
+    LineEnding dominant = LineEnding::Lf;
+    int best = -1;
+    for (LineEnding ending : doc.lineEndings) {
+        if (counts[ending] > best) {
+            best = counts[ending];
+            dominant = ending;
+        }
+    }
+
     const QStringList lines = text.split(u'\n');
     QString out;
     for (qsizetype i = 0; i + 1 < lines.size(); ++i) {
         out += lines[i];
-        const LineEnding ending = i < endings.size() ? endings[i] : LineEnding::Lf;
-        if (ending == LineEnding::Crlf) {
-            out += QStringLiteral("\r\n");
-        } else if (ending == LineEnding::Cr) {
-            out += u'\r';
-        } else {
-            out += u'\n';
-        }
+        out += endingString(endingAfterLine.value(lines[i], dominant));
     }
     out += lines.last();
     return out;
@@ -339,7 +404,7 @@ Document load(const QString &filePath, qint64 maxTextBytes)
         break;
     }
     case Encoding::Latin1:
-        doc.text = decodeLatin1(data);
+        doc.text = decodeWindows1252(data);
         break;
     case Encoding::Utf8: {
         QStringDecoder decoder(QStringConverter::Utf8);
@@ -381,9 +446,7 @@ bool save(const QString &filePath, const QString &text, Encoding encoding,
 
 bool save(const Document &doc, const QString &text, QString *error)
 {
-    const QString converted = doc.lineEnding == LineEnding::Mixed
-                                  ? applyLineEndings(text, doc.lineEndings)
-                                  : applyLineEndings(text, doc.lineEnding);
+    const QString converted = applyLineEndings(text, doc);
     QByteArray encoded;
     if (!encodeText(converted, doc.encoding, &encoded)) {
         if (error) {

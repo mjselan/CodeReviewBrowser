@@ -1,5 +1,6 @@
 #include "codetreeexporter.h"
 
+#include "core/pathutil.h"
 #include "core/textfileio.h"
 
 #include <QDir>
@@ -76,7 +77,7 @@ QStringList sortedUnique(const QStringList &files)
     QStringList result;
     for (const QString &raw : files) {
         const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(raw.trimmed()));
-        if (!clean.isEmpty() && !clean.startsWith(QStringLiteral(".."))) {
+        if (PathUtil::isSafeRelative(clean)) {
             result.append(clean);
         }
     }
@@ -188,8 +189,12 @@ Result build(const QString &root, const QStringList &relativeFiles)
     QStringList included;
     QVector<TextFileIO::Document> docs;
     for (const QString &rel : files) {
-        const TextFileIO::Document doc =
-            TextFileIO::load(QDir(root).absoluteFilePath(rel));
+        const QString absolute = QDir(root).absoluteFilePath(rel);
+        if (!PathUtil::isWithinRoot(root, absolute)) {
+            result.skipped.append(rel);
+            continue;
+        }
+        const TextFileIO::Document doc = TextFileIO::load(absolute);
         if (doc.binary || doc.tooLarge || !doc.error.isEmpty()) {
             result.skipped.append(rel);
             continue;

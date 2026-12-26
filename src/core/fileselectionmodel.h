@@ -1,11 +1,14 @@
 #pragma once
 
+#include "core/codetreeexporter.h"
+
 #include <QHash>
 #include <QObject>
 #include <QStringList>
 #include <QVector>
 #include <Qt>
 
+class FileOpsWorker;
 class FolderScanWorker;
 class QThread;
 
@@ -31,18 +34,27 @@ public:
     Qt::CheckState folderCheckState(const QString &relativeDir) const;
 
     QStringList selectedFiles() const;
-    Stats stats() const;
+    // Returns the last asynchronously computed stats (never reads files).
+    Stats stats() const { return m_cachedStats; }
     void clear();
     void invalidateCache();
 
     bool saveManifest(const QString &filePath, QString *error = nullptr) const;
-    bool loadManifest(const QString &filePath, QString *error = nullptr);
+    // Asynchronous file-reading operations (never block the UI thread).
+    void requestStats();
+    void requestExport(const QString &outputPath, bool toClipboard);
+    void requestLoadManifest(const QString &filePath);
+
     void setAutoPersist(bool enabled) { m_autoPersist = enabled; }
     void cancelPendingScan();
 
 signals:
     void changed();
     void folderStatesChanged();
+    void statsReady(const Stats &stats);
+    void exportReady(const CodeTreeExporter::Result &result,
+                     bool toClipboard, const QString &error);
+    void manifestLoadReady(const QStringList &files, const QString &error);
     void scanStarted(const QString &relativeDir, bool interactive);
     void scanProgress(int percent);
     void scanFinished();
@@ -51,6 +63,12 @@ private slots:
     void onScanFinished(const QString &absoluteDir, const QString &relativeDir,
                         const QStringList &files, bool applyCheck,
                         bool checked, bool canceled, quint64 id);
+    void onStatsComputed(int fileCount, qint64 totalBytes, qint64 totalLines,
+                         quint64 id);
+    void onExportComputed(const CodeTreeExporter::Result &result,
+                          bool toClipboard, const QString &error, quint64 id);
+    void onManifestLoaded(const QStringList &files, const QString &error,
+                          quint64 id);
 
 private:
     struct ScanRequest {
@@ -72,18 +90,13 @@ private:
     QString m_root;
     QStringList m_selected; // canonical relative paths, kept sorted
     bool m_autoPersist = true;
+    Stats m_cachedStats;
 
     // Cached eligible text files per absolute folder and tri-state per
     // relative folder. Folder scans run on a worker thread so painting the
     // tree/list never performs synchronous recursive disk I/O.
     mutable QHash<QString, QStringList> m_eligibleCache;
     mutable QHash<QString, Qt::CheckState> m_stateCache;
-    struct FileStat {
-        qint64 size = 0;
-        qint64 mtime = 0;
-        int lines = 0;
-    };
-    mutable QHash<QString, FileStat> m_statCache;
 
     QThread *m_scanThread = nullptr;
     FolderScanWorker *m_worker = nullptr;
@@ -92,4 +105,11 @@ private:
     bool m_scanRunning = false;
     quint64 m_lastId = 0;
     quint64 m_activeId = 0; // results with any other id are stale
+
+    QThread *m_opsThread = nullptr;
+    FileOpsWorker *m_opsWorker = nullptr;
+    quint64 m_lastOpsId = 0;
+    quint64 m_activeOpsId = 0;
+    quint64 m_activeFilterId = 0;
+    bool m_restoring = false;
 };

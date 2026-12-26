@@ -6,20 +6,23 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <memory>
+
 class TestFileSelectionModel : public QObject {
     Q_OBJECT
 
 private slots:
     void init()
     {
-        QVERIFY(m_dir.isValid());
-        QVERIFY(QDir().mkpath(m_dir.filePath(QStringLiteral("src/api"))));
+        m_dir = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_dir->isValid());
+        QVERIFY(QDir().mkpath(m_dir->filePath(QStringLiteral("src/api"))));
         write(QStringLiteral("a.txt"), "hello\nworld\n");
         write(QStringLiteral("src/b.cpp"), "int main() {}\n");
         write(QStringLiteral("src/c.h"), "#pragma once\n");
         write(QStringLiteral("src/image.bin"), QByteArray("\0\0\1\2", 4));
         m_model.setAutoPersist(false);
-        m_model.setRoot(m_dir.path());
+        m_model.setRoot(m_dir->path());
     }
 
     void cleanup() { m_model.clear(); }
@@ -28,7 +31,7 @@ private slots:
     {
         m_model.setFileChecked(QStringLiteral(".\\a.txt"), true);
         QVERIFY(m_model.isFileChecked(QStringLiteral("a.txt")));
-        QVERIFY(m_model.isFileChecked(m_dir.filePath(QStringLiteral("a.txt"))));
+        QVERIFY(m_model.isFileChecked(m_dir->filePath(QStringLiteral("a.txt"))));
         QVERIFY(!m_model.isFileChecked(QStringLiteral("src/b.cpp")));
 
         m_model.setFileChecked(QStringLiteral("src\\image.bin"), true);
@@ -57,10 +60,9 @@ private slots:
     {
         m_model.setFolderChecked(QString(), true);
         QTRY_COMPARE(m_model.selectedFiles().size(), 3);
-        const auto totals = m_model.stats();
-        QCOMPARE(totals.fileCount, 3);
-        QCOMPARE(totals.totalBytes, qint64(12 + 14 + 13));
-        QCOMPARE(totals.totalLines, 4);
+        QTRY_COMPARE(m_model.stats().totalBytes, qint64(12 + 14 + 13));
+        QCOMPARE(m_model.stats().fileCount, 3);
+        QCOMPARE(m_model.stats().totalLines, 4);
     }
 
     void multiFolderQueueAndInteractivePriority()
@@ -69,7 +71,7 @@ private slots:
         int expectedSelected = 0;
         for (int d = 0; d < 5; ++d) {
             const QString dir = QStringLiteral("batch%1").arg(d);
-            QVERIFY(QDir().mkpath(m_dir.filePath(dir)));
+            QVERIFY(QDir().mkpath(m_dir->filePath(dir)));
             for (int f = 0; f < 120; ++f) {
                 write(QStringLiteral("%1/file%2.txt").arg(dir).arg(f),
                       "line\n");
@@ -94,7 +96,7 @@ private slots:
 
     void invalidateCacheKeepsInteractiveCheck()
     {
-        QVERIFY(QDir().mkpath(m_dir.filePath(QStringLiteral("cachejob"))));
+        QVERIFY(QDir().mkpath(m_dir->filePath(QStringLiteral("cachejob"))));
         for (int f = 0; f < 200; ++f) {
             write(QStringLiteral("cachejob/file%1.txt").arg(f), "text\n");
         }
@@ -108,26 +110,73 @@ private slots:
     {
         m_model.setFolderChecked(QStringLiteral("src"), true);
         QTRY_COMPARE(m_model.selectedFiles().size(), 2);
-        const QString manifest = m_dir.filePath(QStringLiteral("selection.json"));
+        const QString manifest = m_dir->filePath(QStringLiteral("selection.json"));
         QString error;
         QVERIFY(m_model.saveManifest(manifest, &error));
         QVERIFY(error.isEmpty());
 
         m_model.clear();
-        QVERIFY(m_model.loadManifest(manifest, &error));
-        QCOMPARE(m_model.selectedFiles(),
-                 (QStringList{QStringLiteral("src/b.cpp"), QStringLiteral("src/c.h")}));
+        QVERIFY(error.isEmpty());
+        m_model.requestLoadManifest(manifest);
+        QTRY_COMPARE(m_model.selectedFiles(),
+                     (QStringList{QStringLiteral("src/b.cpp"),
+                                  QStringLiteral("src/c.h")}));
+    }
+
+    void allowsDotDotPrefixedNames()
+    {
+        write(QStringLiteral("..notes"), "draft\n");
+        m_model.setFileChecked(QStringLiteral("..notes"), true);
+        QVERIFY(m_model.isFileChecked(QStringLiteral("..notes")));
+        QVERIFY(m_model.selectedFiles().contains(QStringLiteral("..notes")));
+    }
+
+    void respectsSharedExclusionsAndGitignore()
+    {
+        write(QStringLiteral(".gitignore"), "*.log\n");
+        write(QStringLiteral("keep.txt"), "ok\n");
+        write(QStringLiteral("ignored.log"), "skip\n");
+        QVERIFY(QDir().mkpath(m_dir->filePath(QStringLiteral("build"))));
+        QVERIFY(QDir().mkpath(m_dir->filePath(QStringLiteral("node_modules"))));
+        write(QStringLiteral("build/generated.txt"), "skip\n");
+        write(QStringLiteral("node_modules/pkg.txt"), "skip\n");
+
+        m_model.setFolderChecked(QString(), true);
+        QTRY_COMPARE(m_model.selectedFiles(),
+                     (QStringList{QStringLiteral(".gitignore"),
+                                  QStringLiteral("a.txt"),
+                                  QStringLiteral("keep.txt"),
+                                  QStringLiteral("src/b.cpp"),
+                                  QStringLiteral("src/c.h")}));
+    }
+
+    void rejectsSymlinkEscapingRoot()
+    {
+        QTemporaryDir outside;
+        QVERIFY(outside.isValid());
+        const QString external = outside.filePath(QStringLiteral("secret.txt"));
+        QFile target(external);
+        QVERIFY(target.open(QIODevice::WriteOnly));
+        target.write("secret\n");
+        target.close();
+
+        const QString link = m_dir->filePath(QStringLiteral("escape.txt"));
+        if (!QFile::link(external, link)) {
+            QSKIP("Symlink creation is not permitted on this filesystem");
+        }
+        m_model.setFileChecked(QStringLiteral("escape.txt"), true);
+        QVERIFY(!m_model.isFileChecked(QStringLiteral("escape.txt")));
     }
 
 private:
     void write(const QString &relativePath, const QByteArray &content)
     {
-        QFile file(m_dir.filePath(relativePath));
+        QFile file(m_dir->filePath(relativePath));
         QVERIFY(file.open(QIODevice::WriteOnly));
         QCOMPARE(file.write(content), content.size());
     }
 
-    QTemporaryDir m_dir;
+    std::unique_ptr<QTemporaryDir> m_dir;
     FileSelectionModel m_model;
 };
 

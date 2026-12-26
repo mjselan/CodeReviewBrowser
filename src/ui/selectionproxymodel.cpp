@@ -1,6 +1,7 @@
 #include "selectionproxymodel.h"
 
 #include "core/fileselectionmodel.h"
+#include "core/pathutil.h"
 #include "core/textfileio.h"
 
 #include <QDir>
@@ -88,6 +89,9 @@ SelectionProxyModel::ProbeKind SelectionProxyModel::probe(
         return ProbeKind::Unreadable;
     }
     const QString absolute = absolutePath(index);
+    if (!PathUtil::isWithinRoot(m_root, absolute)) {
+        return ProbeKind::Unreadable;
+    }
     auto it = m_probeCache.constFind(absolute);
     if (it != m_probeCache.constEnd()) {
         return it.value();
@@ -107,7 +111,8 @@ QVariant SelectionProxyModel::data(const QModelIndex &index, int role) const
         return QIdentityProxyModel::data(index, role);
     }
     const QString rel = relativePath(index);
-    if (rel.isEmpty() || rel.startsWith(QStringLiteral(".."))) {
+    if (rel.isEmpty() || (rel != QStringLiteral(".")
+                          && !PathUtil::isSafeRelative(rel))) {
         return QIdentityProxyModel::data(index, role);
     }
 
@@ -144,7 +149,9 @@ bool SelectionProxyModel::setData(const QModelIndex &index, const QVariant &valu
         return QIdentityProxyModel::setData(index, value, role);
     }
     const QString rel = relativePath(index);
-    if (rel.isEmpty() || rel.startsWith(QStringLiteral(".."))) {
+    if (rel.isEmpty() || (rel != QStringLiteral(".")
+                          && !PathUtil::isSafeRelative(rel))
+        || !PathUtil::isWithinRoot(m_root, absolutePath(index))) {
         return false;
     }
     const bool checked = value.toInt() != Qt::Unchecked;
@@ -166,7 +173,9 @@ Qt::ItemFlags SelectionProxyModel::flags(const QModelIndex &index) const
         return base;
     }
     const QString rel = relativePath(index);
-    if (rel.isEmpty() || rel.startsWith(QStringLiteral(".."))) {
+    if (rel.isEmpty() || (rel != QStringLiteral(".")
+                          && !PathUtil::isSafeRelative(rel))
+        || !PathUtil::isWithinRoot(m_root, absolutePath(index))) {
         return base;
     }
     const QFileInfo info(absolutePath(index));

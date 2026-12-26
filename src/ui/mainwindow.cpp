@@ -4,6 +4,7 @@
 #include "core/codetreeexporter.h"
 #include "core/fileselectionmodel.h"
 #include "core/filewatchservice.h"
+#include "core/pathutil.h"
 #include "ui/filelistpane.h"
 #include "ui/foldertreepane.h"
 #include "ui/selectionsummarypane.h"
@@ -107,6 +108,47 @@ MainWindow::MainWindow(QWidget *parent)
             this, &MainWindow::onFileActivated);
     connect(m_selection, &FileSelectionModel::changed,
             this, &MainWindow::onSelectionChanged);
+    connect(m_selection, &FileSelectionModel::statsReady, this,
+            [this](const FileSelectionModel::Stats &stats) {
+                m_selectionStats = stats;
+                m_summaryPane->setStats(stats);
+                updateStatus();
+            });
+    connect(m_selection, &FileSelectionModel::exportReady, this,
+            [this](const CodeTreeExporter::Result &result, bool toClipboard,
+                   const QString &error) {
+                if (!error.isEmpty()) {
+                    QMessageBox::warning(this, QStringLiteral("Export failed"),
+                                         error);
+                    return;
+                }
+                if (toClipboard) {
+                    qApp->clipboard()->setText(result.content);
+                }
+                QString message =
+                    QStringLiteral("Exported %1 files | %2 bytes | %3 lines")
+                        .arg(result.fileCount)
+                        .arg(result.totalBytes)
+                        .arg(result.totalLines);
+                if (!result.skipped.isEmpty()) {
+                    message += QStringLiteral(" | %1 skipped")
+                                   .arg(result.skipped.size());
+                    QMessageBox::information(
+                        this, QStringLiteral("Export completed"),
+                        message + QStringLiteral("\n\nSkipped (missing, "
+                                                 "unreadable, binary, ignored, "
+                                                 "or too large):\n")
+                                      + result.skipped.join(u'\n'));
+                }
+                statusBar()->showMessage(message, 10000);
+            });
+    connect(m_selection, &FileSelectionModel::manifestLoadReady, this,
+            [this](const QStringList &, const QString &error) {
+                if (!error.isEmpty()) {
+                    QMessageBox::warning(this, QStringLiteral("Load Selection"),
+                                         error);
+                }
+            });
     connect(m_editorPane, &TextEditorPane::dirtyChanged,
             this, &MainWindow::onEditorDirty);
     connect(m_editorPane, &TextEditorPane::statusChanged,
@@ -343,11 +385,7 @@ void MainWindow::openFile(const QString &path)
         return;
     }
     const QString canonical = info.canonicalFilePath();
-    const QString rel = m_root.isEmpty()
-                            ? QStringLiteral("..")
-                            : QDir(m_root).relativeFilePath(canonical);
-    if (rel == QStringLiteral("..") || rel.startsWith(QStringLiteral("../"))
-        || QDir::isAbsolutePath(rel)) {
+    if (!PathUtil::isWithinRoot(m_root, canonical)) {
         if (!applyRoot(info.absoluteDir().canonicalPath())) {
             return;
         }
@@ -430,7 +468,8 @@ void MainWindow::refreshViews()
 
 void MainWindow::onSelectionChanged()
 {
-    m_selectionStats = m_selection->stats();
+    m_selectionStats = {static_cast<int>(m_selection->selectedFiles().size()),
+                        0, 0};
     m_summaryPane->setStats(m_selectionStats);
     updateStatus();
 }
@@ -529,10 +568,7 @@ void MainWindow::loadSelection()
     if (path.isEmpty()) {
         return;
     }
-    QString error;
-    if (!m_selection->loadManifest(path, &error)) {
-        QMessageBox::warning(this, QStringLiteral("Load Selection"), error);
-    }
+    m_selection->requestLoadManifest(path);
 }
 
 void MainWindow::exportBundle(bool toClipboard)
@@ -546,38 +582,18 @@ void MainWindow::exportBundle(bool toClipboard)
     if (!promptSaveIfDirty()) {
         return;
     }
-    CodeTreeExporter::Result result;
-    if (toClipboard) {
-        result = CodeTreeExporter::build(m_root, m_selection->selectedFiles());
-        qApp->clipboard()->setText(result.content);
-    } else {
-        const QString path = QFileDialog::getSaveFileName(
+    QString outputPath;
+    if (!toClipboard) {
+        outputPath = QFileDialog::getSaveFileName(
             this, QStringLiteral("Export codetree.txt"),
             QDir(m_root).filePath(QStringLiteral("codetree.txt")),
             QStringLiteral("Text Files (*.txt);;All Files (*)"));
-        if (path.isEmpty()) {
-            return;
-        }
-        QString error;
-        if (!CodeTreeExporter::writeToFile(m_root, m_selection->selectedFiles(),
-                                           path, &result, &error)) {
-            QMessageBox::warning(this, QStringLiteral("Export failed"), error);
+        if (outputPath.isEmpty()) {
             return;
         }
     }
-    QString message = QStringLiteral("Exported %1 files | %2 bytes | %3 lines")
-                          .arg(result.fileCount)
-                          .arg(result.totalBytes)
-                          .arg(result.totalLines);
-    if (!result.skipped.isEmpty()) {
-        message += QStringLiteral(" | %1 skipped").arg(result.skipped.size());
-        QMessageBox::information(
-            this, QStringLiteral("Export completed"),
-            message + QStringLiteral("\n\nSkipped (missing, unreadable, binary, "
-                                     "or too large):\n")
-                          + result.skipped.join(u'\n'));
-    }
-    statusBar()->showMessage(message, 10000);
+    statusBar()->showMessage(QStringLiteral("Exporting..."));
+    m_selection->requestExport(outputPath, toClipboard);
 }
 
 void MainWindow::setZoomPercent(int percent)

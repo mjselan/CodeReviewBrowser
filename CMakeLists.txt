@@ -40,6 +40,9 @@ set(CORE_SOURCES
     src/core/fileselectionmodel.cpp
     src/core/folderscanworker.cpp
     src/core/codetreeexporter.cpp
+    src/core/fileopsworker.cpp
+    src/core/ignorerules.cpp
+    src/core/pathutil.cpp
     src/core/filewatchservice.cpp
     src/core/thememanager.cpp
     src/ui/mainwindow.cpp
@@ -55,6 +58,9 @@ set(CORE_HEADERS
     src/core/fileselectionmodel.h
     src/core/folderscanworker.h
     src/core/codetreeexporter.h
+    src/core/fileopsworker.h
+    src/core/ignorerules.h
+    src/core/pathutil.h
     src/core/filewatchservice.h
     src/core/thememanager.h
     src/ui/mainwindow.h

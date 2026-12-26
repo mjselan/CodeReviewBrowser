@@ -149,7 +149,7 @@ private slots:
 
         QFile check(path);
         QVERIFY(check.open(QIODevice::ReadOnly));
-        QCOMPARE(check.readAll(), QByteArray("one\r\ntwo\nthree\rfour\n"));
+        QCOMPARE(check.readAll(), QByteArray("one\r\ntwo\nthree\rfour\r\n"));
     }
 
     void refusesUnencodableCharacters()
@@ -173,6 +173,47 @@ private slots:
         QFile check(path);
         QVERIFY(check.open(QIODevice::ReadOnly));
         QCOMPARE(check.readAll(), bytes);
+    }
+
+    void windows1252SmartQuotesAndEuro()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("cp1252.txt"));
+        // 0x80 = €, 0x93/0x94 = “/”, 0x91/0x92 = ‘/’
+        const QByteArray bytes = QByteArray::fromHex("8093919492930a63afE9");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+
+        const Document doc = load(path);
+        QCOMPARE(doc.encoding, Encoding::Latin1);
+        QVERIFY(doc.text.contains(QChar(0x20ac)));
+        QVERIFY(doc.text.contains(QChar(0x201c)));
+        QVERIFY(doc.text.contains(QChar(0x2019)));
+        QVERIFY(save(doc, doc.text));
+        QFile check(path);
+        QVERIFY(check.open(QIODevice::ReadOnly));
+        QCOMPARE(check.readAll(), bytes);
+    }
+
+    void mixedEndingsFollowContentAfterInsertion()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("mixed.txt"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("one\r\ntwo\nthree\r");
+        file.close();
+
+        const Document doc = load(path);
+        // Insert a line at the top: existing endings must stay with their lines.
+        QVERIFY(save(doc, QStringLiteral("zero\none\ntwo\nthree\n")));
+        QFile check(path);
+        QVERIFY(check.open(QIODevice::ReadOnly));
+        QCOMPARE(check.readAll(), QByteArray("zero\r\none\r\ntwo\nthree\r"));
     }
 
     void probeDistinguishesUnreadable()

@@ -32,6 +32,13 @@ protected:
             QStyleOptionViewItem opt;
             opt.initFrom(this);
             opt.rect = visualRect(idx);
+            opt.features |= QStyleOptionViewItem::HasCheckIndicator;
+            const QVariant state = idx.data(Qt::CheckStateRole);
+            if (state.isValid()) {
+                opt.state |= state.toInt() == Qt::Unchecked
+                                 ? QStyle::State_Off
+                                 : QStyle::State_On;
+            }
             const QRect checkRect = style()->subElementRect(
                 QStyle::SE_ItemViewItemCheckIndicator, &opt, this);
             onCheckbox = checkRect.contains(event->pos());

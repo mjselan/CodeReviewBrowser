@@ -1,5 +1,7 @@
 #include "filewatchservice.h"
 
+#include "core/ignorerules.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -70,8 +72,7 @@ void FileWatchService::addDirectoryTree(const QString &dir, int &budget)
             continue;
         }
         const QString name = QFileInfo(current).fileName();
-        if (name == QStringLiteral(".git") || name == QStringLiteral("build")
-            || name == QStringLiteral("node_modules")) {
+        if (IgnoreRules::isDefaultExcludedDir(name)) {
             continue;
         }
         m_watchedDirs.insert(current);

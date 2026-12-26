@@ -1,16 +1,23 @@
 📄 CMakeLists.txt
+📄 README.md
 📁 src
 ├── 📄 src\appicons.cpp
 ├── 📄 src\appicons.h
 ├── 📁 core
 │   ├── 📄 src\core\codetreeexporter.cpp
 │   ├── 📄 src\core\codetreeexporter.h
+│   ├── 📄 src\core\fileopsworker.cpp
+│   ├── 📄 src\core\fileopsworker.h
 │   ├── 📄 src\core\fileselectionmodel.cpp
 │   ├── 📄 src\core\fileselectionmodel.h
 │   ├── 📄 src\core\filewatchservice.cpp
 │   ├── 📄 src\core\filewatchservice.h
 │   ├── 📄 src\core\folderscanworker.cpp
 │   ├── 📄 src\core\folderscanworker.h
+│   ├── 📄 src\core\ignorerules.cpp
+│   ├── 📄 src\core\ignorerules.h
+│   ├── 📄 src\core\pathutil.cpp
+│   ├── 📄 src\core\pathutil.h
 │   ├── 📄 src\core\textfileio.cpp
 │   ├── 📄 src\core\textfileio.h
 │   ├── 📄 src\core\thememanager.cpp
@@ -75,6 +82,9 @@ set(CORE_SOURCES
     src/core/fileselectionmodel.cpp
     src/core/folderscanworker.cpp
     src/core/codetreeexporter.cpp
+    src/core/fileopsworker.cpp
+    src/core/ignorerules.cpp
+    src/core/pathutil.cpp
     src/core/filewatchservice.cpp
     src/core/thememanager.cpp
     src/ui/mainwindow.cpp
@@ -90,6 +100,9 @@ set(CORE_HEADERS
     src/core/fileselectionmodel.h
     src/core/folderscanworker.h
     src/core/codetreeexporter.h
+    src/core/fileopsworker.h
+    src/core/ignorerules.h
+    src/core/pathutil.h
     src/core/filewatchservice.h
     src/core/thememanager.h
     src/ui/mainwindow.h
@@ -293,6 +306,79 @@ if(UNIX AND NOT APPLE)
 endif()
 ```
 
+// File: README.md
+
+````md
+# CodeReviewBrowser
+
+CodeReviewBrowser is a Qt 6 Widgets desktop file browser, lightweight text
+editor, and `codetree.txt` context-bundle exporter for software projects.
+
+- Browse a project root with a left folder tree, an Explorer-style file detail
+  list (Name, Date modified, Type, Size), and an editable text editor.
+- Tri-state checkboxes on folders and files select eligible **text** files;
+  binary files stay visible for navigation but are marked `Binary (excluded)`
+  and cannot be previewed, edited, or exported.
+- Selection summaries show file count, total bytes, and total lines, with
+  Save/Load Selection JSON manifests and per-root auto-persistence.
+- The editor preserves encoding, BOM, and line endings (`CRLF`/`LF`/`CR`),
+  guards oversized text files, and tracks unsaved changes.
+- `codetree.txt` export (to file or clipboard) renders a deterministic tree
+  header followed by fenced file sections in sorted path order.
+
+## Building from source
+
+Requirements: C++20 compiler, CMake 3.21+, Ninja, Qt 6.5+
+(`Core`, `Gui`, `Widgets`; `Test` for unit tests).
+
+Locate Qt once per machine without exporting `QT_DIR`:
+
+```bat
+python tools\find_env.py --write-cmake
+```
+
+```bash
+python3 tools/find_env.py --write-cmake
+```
+
+That writes `build/dev-env.cmake` (gitignored); afterwards plain
+`cmake --preset debug` works with no environment variables. On Windows,
+`tools\windows\devcmd.bat` initializes MSVC + Qt + Ninja for any command:
+
+```bat
+tools\windows\devcmd.bat cmake --preset debug
+tools\windows\devcmd.bat cmake --build --preset debug
+tools\windows\devcmd.bat ctest --preset debug
+build\debug\codereviewbrowser.exe
+```
+
+On Windows, a post-build step copies the Qt runtime DLLs and platform plugins
+next to `codereviewbrowser.exe` and `test_core.exe`, so `ctest` and local runs
+do not depend on `QT_DIR\bin` being on `PATH`.
+
+Python locator tests: `python tests/test_find_env.py`
+(`python3 tests/test_find_env.py` on Linux/macOS).
+
+## Packaging & installation
+
+See [Installer/README.md](Installer/README.md) for the platform scripts,
+[docs/packaging.md](docs/packaging.md) for exact staged contents and
+troubleshooting, and [docs/packagingGeneral.md](docs/packagingGeneral.md) for
+the cross-platform rules. Agent skills live in `.opencode/skills/`
+(index: [docs/skills.md](docs/skills.md)).
+
+| Platform | Command | Output |
+|---|---|---|
+| Windows | `tools\windows\devcmd.bat Installer\Windows\windeploy.bat` then `...\make-installer.bat` | `Installer/Windows/CodeReviewBrowser-<version>-offline.exe` |
+| macOS | `./Installer/MacOS/macdeploy.sh` then `./Installer/MacOS/make-installer.sh` | `Installer/MacOS/CodeReviewBrowser-<version>.dmg` (or `-offline.dmg` with `--ifw`) |
+| Linux | `./Installer/Linux/linuxdeploy.sh` then `./Installer/Linux/make-installer.sh` | `Installer/Linux/CodeReviewBrowser-<version>-offline.run` |
+
+The version comes from `project(VERSION ...)` in `CMakeLists.txt` (currently
+0.1.0); `Installer/sync-versions.cmake` propagates it to the installer
+metadata. Associations cover folders/projects and plain-text files, not
+Markdown document types.
+````
+
 // Directory: src
 
 // File: src\appicons.cpp
@@ -391,6 +477,7 @@ QIcon appIcon();
 ```cpp
 #include "codetreeexporter.h"
 
+#include "core/pathutil.h"
 #include "core/textfileio.h"
 
 #include <QDir>
@@ -467,7 +554,7 @@ QStringList sortedUnique(const QStringList &files)
     QStringList result;
     for (const QString &raw : files) {
         const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(raw.trimmed()));
-        if (!clean.isEmpty() && !clean.startsWith(QStringLiteral(".."))) {
+        if (PathUtil::isSafeRelative(clean)) {
             result.append(clean);
         }
     }
@@ -579,8 +666,12 @@ Result build(const QString &root, const QStringList &relativeFiles)
     QStringList included;
     QVector<TextFileIO::Document> docs;
     for (const QString &rel : files) {
-        const TextFileIO::Document doc =
-            TextFileIO::load(QDir(root).absoluteFilePath(rel));
+        const QString absolute = QDir(root).absoluteFilePath(rel);
+        if (!PathUtil::isWithinRoot(root, absolute)) {
+            result.skipped.append(rel);
+            continue;
+        }
+        const TextFileIO::Document doc = TextFileIO::load(absolute);
         if (doc.binary || doc.tooLarge || !doc.error.isEmpty()) {
             result.skipped.append(rel);
             continue;
@@ -685,12 +776,225 @@ QString fenceForContent(const QString &content);
 } // namespace CodeTreeExporter
 ```
 
+// File: src\core\fileopsworker.cpp
+
+```cpp
+#include "fileopsworker.h"
+
+#include "core/ignorerules.h"
+#include "core/pathutil.h"
+#include "core/textfileio.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+#include <algorithm>
+
+int FileOpsWorker::countLines(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return 0;
+    }
+    qint64 breaks = 0;
+    char last = 0;
+    bool prevCr = false;
+    bool hasContent = false;
+    while (!file.atEnd()) {
+        const QByteArray chunk = file.read(64 * 1024);
+        if (chunk.isEmpty()) {
+            break;
+        }
+        hasContent = true;
+        for (char c : chunk) {
+            if (c == '\r') {
+                ++breaks;
+                prevCr = true;
+            } else if (c == '\n') {
+                if (!prevCr) {
+                    ++breaks;
+                }
+                prevCr = false;
+            } else {
+                prevCr = false;
+            }
+            last = c;
+        }
+    }
+    if (!hasContent) {
+        return 0;
+    }
+    const bool endsWithBreak = (last == '\n' || last == '\r');
+    return static_cast<int>(breaks + (endsWithBreak ? 0 : 1));
+}
+
+void FileOpsWorker::computeStats(const QString &root, const QStringList &files,
+                                 quint64 id)
+{
+    int fileCount = files.size();
+    qint64 totalBytes = 0;
+    qint64 totalLines = 0;
+    for (const QString &rel : files) {
+        if (m_wanted.load(std::memory_order_relaxed) != id) {
+            return;
+        }
+        const QString abs = QDir(root).absoluteFilePath(rel);
+        const QFileInfo info(abs);
+        totalBytes += info.size();
+        const qint64 mtime = info.lastModified().toMSecsSinceEpoch();
+        auto cached = m_statCache.constFind(abs);
+        if (cached != m_statCache.constEnd() && cached->size == info.size()
+            && cached->mtime == mtime) {
+            totalLines += cached->lines;
+            continue;
+        }
+        const int lines = countLines(abs);
+        m_statCache.insert(abs, {info.size(), mtime, lines});
+        totalLines += lines;
+    }
+    emit statsComputed(fileCount, totalBytes, totalLines, id);
+}
+
+void FileOpsWorker::exportBundle(const QString &root, const QStringList &files,
+                                 const QString &outputPath, bool toClipboard,
+                                 quint64 id)
+{
+    CodeTreeExporter::Result result;
+    QString error;
+    if (m_wanted.load(std::memory_order_relaxed) != id) {
+        return;
+    }
+    if (outputPath.isEmpty()) {
+        result = CodeTreeExporter::build(root, files);
+    } else if (!CodeTreeExporter::writeToFile(root, files, outputPath,
+                                              &result, &error)) {
+        // keep the error from writeToFile
+    }
+    if (m_wanted.load(std::memory_order_relaxed) != id) {
+        return;
+    }
+    Q_UNUSED(toClipboard)
+    emit exportComputed(result, toClipboard, error, id);
+}
+
+void FileOpsWorker::filterSelection(const QString &root,
+                                    const QStringList &candidates, quint64 id)
+{
+    const IgnoreRules ignores = IgnoreRules::fromRoot(root);
+    QStringList loaded;
+    for (const QString &raw : candidates) {
+        if (m_wanted.load(std::memory_order_relaxed) != id) {
+            return;
+        }
+        const QString rel = QDir::cleanPath(QDir::fromNativeSeparators(raw.trimmed()));
+        if (!PathUtil::isSafeRelative(rel)) {
+            continue;
+        }
+        const QString abs = QDir(root).absoluteFilePath(rel);
+        if (!PathUtil::isWithinRoot(root, abs) || ignores.isIgnored(abs, false)
+            || TextFileIO::probeFile(abs).kind != TextFileIO::FileKind::Text) {
+            continue;
+        }
+        loaded.append(rel);
+    }
+    loaded.sort(Qt::CaseInsensitive);
+    loaded.erase(std::unique(loaded.begin(), loaded.end()), loaded.end());
+    emit manifestLoaded(loaded, QString(), id);
+}
+
+void FileOpsWorker::loadManifest(const QString &root, const QString &path,
+                                 quint64 id)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        emit manifestLoaded({}, file.errorString(), id);
+        return;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject()) {
+        emit manifestLoaded({}, QStringLiteral("Invalid selection manifest JSON"),
+                            id);
+        return;
+    }
+    QStringList candidates;
+    const QJsonArray array = doc.object().value(QStringLiteral("files")).toArray();
+    for (const QJsonValue &value : array) {
+        if (value.isString()) {
+            candidates.append(value.toString());
+        }
+    }
+    filterSelection(root, candidates, id);
+}
+```
+
+// File: src\core\fileopsworker.h
+
+```h
+#pragma once
+
+#include "core/codetreeexporter.h"
+
+#include <QHash>
+#include <QObject>
+#include <QStringList>
+
+#include <atomic>
+
+// Performs file-reading jobs off the UI thread: selection stats, codetree.txt
+// export, and selection manifest loading. Each job carries a generation id so
+// results from a previous root or superseded request can be ignored.
+class FileOpsWorker : public QObject {
+    Q_OBJECT
+
+public:
+    explicit FileOpsWorker(QObject *parent = nullptr) : QObject(parent) {}
+
+    // Called from the UI thread; 0 cancels all in-flight work.
+    void setWanted(quint64 id) { m_wanted.store(id, std::memory_order_relaxed); }
+
+public slots:
+    void clearStatCache() { m_statCache.clear(); }
+    void computeStats(const QString &root, const QStringList &files, quint64 id);
+    void exportBundle(const QString &root, const QStringList &files,
+                      const QString &outputPath, bool toClipboard, quint64 id);
+    void loadManifest(const QString &root, const QString &path, quint64 id);
+    void filterSelection(const QString &root, const QStringList &candidates,
+                         quint64 id);
+
+signals:
+    void statsComputed(int fileCount, qint64 totalBytes, qint64 totalLines,
+                       quint64 id);
+    void exportComputed(const CodeTreeExporter::Result &result,
+                        bool toClipboard, const QString &error, quint64 id);
+    void manifestLoaded(const QStringList &files, const QString &error,
+                        quint64 id);
+
+private:
+    struct CachedStat {
+        qint64 size = 0;
+        qint64 mtime = 0;
+        int lines = 0;
+    };
+    int countLines(const QString &path);
+
+    std::atomic<quint64> m_wanted{0};
+    QHash<QString, CachedStat> m_statCache;
+};
+```
+
 // File: src\core\fileselectionmodel.cpp
 
 ```cpp
 #include "fileselectionmodel.h"
 
+#include "core/fileopsworker.h"
 #include "core/folderscanworker.h"
+#include "core/pathutil.h"
 #include "core/textfileio.h"
 
 #include <QCryptographicHash>
@@ -724,7 +1028,9 @@ bool pathLess(const QString &lhs, const QString &rhs)
 FileSelectionModel::FileSelectionModel(QObject *parent)
     : QObject(parent),
       m_scanThread(new QThread(this)),
-      m_worker(new FolderScanWorker)
+      m_worker(new FolderScanWorker),
+      m_opsThread(new QThread(this)),
+      m_opsWorker(new FileOpsWorker)
 {
     m_worker->moveToThread(m_scanThread);
     connect(m_scanThread, &QThread::finished, m_worker, &QObject::deleteLater);
@@ -733,13 +1039,31 @@ FileSelectionModel::FileSelectionModel(QObject *parent)
     connect(m_worker, &FolderScanWorker::finished,
             this, &FileSelectionModel::onScanFinished);
     m_scanThread->start();
+
+    m_opsWorker->moveToThread(m_opsThread);
+    connect(m_opsThread, &QThread::finished, m_opsWorker, &QObject::deleteLater);
+    connect(m_opsWorker, &FileOpsWorker::statsComputed,
+            this, &FileSelectionModel::onStatsComputed);
+    connect(m_opsWorker, &FileOpsWorker::exportComputed,
+            this, &FileSelectionModel::onExportComputed);
+    connect(m_opsWorker, &FileOpsWorker::manifestLoaded,
+            this, &FileSelectionModel::onManifestLoaded);
+    m_opsThread->start();
+
+    connect(this, &FileSelectionModel::changed,
+            this, &FileSelectionModel::requestStats);
 }
 
 FileSelectionModel::~FileSelectionModel()
 {
     cancelPendingScan();
+    if (m_opsWorker) {
+        m_opsWorker->setWanted(0);
+    }
     m_scanThread->quit();
     m_scanThread->wait();
+    m_opsThread->quit();
+    m_opsThread->wait();
 }
 
 void FileSelectionModel::setRoot(const QString &root)
@@ -751,13 +1075,19 @@ void FileSelectionModel::setRoot(const QString &root)
         return;
     }
     cancelPendingScan();
+    if (m_opsWorker) {
+        m_opsWorker->setWanted(0);
+    }
     m_root = canonical;
     m_selected.clear();
+    m_cachedStats = {};
     m_eligibleCache.clear();
     m_stateCache.clear();
-    restorePersisted();
+    m_restoring = false;
+    restorePersisted(); // reads QSettings only; file filtering runs on worker
     emit changed();
     emit folderStatesChanged();
+    requestStats();
 }
 
 QString FileSelectionModel::normalizeRelative(const QString &path) const
@@ -770,9 +1100,11 @@ QString FileSelectionModel::normalizeRelative(const QString &path) const
         const QString absolute = QFileInfo(cleaned).isAbsolute()
                                      ? QDir::cleanPath(cleaned)
                                      : QDir::cleanPath(QDir(m_root).absoluteFilePath(cleaned));
+        if (!PathUtil::isWithinRoot(m_root, absolute)) {
+            return {};
+        }
         cleaned = QDir(m_root).relativeFilePath(absolute);
-        if (cleaned == QStringLiteral("..") || cleaned.startsWith(QStringLiteral("../"))
-            || QDir::isAbsolutePath(cleaned)) {
+        if (!PathUtil::isSafeRelative(cleaned)) {
             return {};
         }
     }
@@ -780,10 +1112,7 @@ QString FileSelectionModel::normalizeRelative(const QString &path) const
     while (cleaned.startsWith(QStringLiteral("./"))) {
         cleaned = cleaned.mid(2);
     }
-    if (cleaned.isEmpty() || cleaned == QStringLiteral(".")) {
-        return {};
-    }
-    return cleaned;
+    return PathUtil::isSafeRelative(cleaned) ? cleaned : QString();
 }
 
 QString FileSelectionModel::normalizeFolderRelative(const QString &path) const
@@ -909,10 +1238,14 @@ void FileSelectionModel::enqueueScan(const ScanRequest &incoming)
 
     if (m_scanRunning) {
         if (request.interactive) {
-            // A user action supersedes the current passive (or older
-            // interactive) scan; passive paint requests never cancel it.
-            m_worker->cancel();
-            m_queue.prepend(request);
+            // A user action supersedes a passive scan, but never another
+            // user action, which would otherwise be silently dropped.
+            if (!m_inFlight.interactive) {
+                m_worker->setWanted(0);
+                m_queue.prepend(request);
+            } else {
+                m_queue.append(request);
+            }
         } else {
             if (m_queue.size() > 64) {
                 m_queue.removeLast();
@@ -925,13 +1258,16 @@ void FileSelectionModel::enqueueScan(const ScanRequest &incoming)
     m_inFlight = request;
     m_scanRunning = true;
     emit scanStarted(request.dir, request.interactive);
+    m_activeId = ++m_lastId;
+    m_worker->setWanted(m_activeId);
     QMetaObject::invokeMethod(
         m_worker, "scan", Qt::QueuedConnection,
         Q_ARG(QString, m_root),
         Q_ARG(QString, QDir(m_root).absoluteFilePath(request.dir)),
         Q_ARG(QString, request.dir),
         Q_ARG(bool, request.interactive),
-        Q_ARG(bool, request.checked));
+        Q_ARG(bool, request.checked),
+        Q_ARG(quint64, m_activeId));
 }
 
 void FileSelectionModel::startNextScan()
@@ -954,21 +1290,27 @@ void FileSelectionModel::startNextScan()
     m_inFlight = next;
     m_scanRunning = true;
     emit scanStarted(next.dir, next.interactive);
+    m_activeId = ++m_lastId;
+    m_worker->setWanted(m_activeId);
     QMetaObject::invokeMethod(
         m_worker, "scan", Qt::QueuedConnection,
         Q_ARG(QString, m_root),
         Q_ARG(QString, QDir(m_root).absoluteFilePath(next.dir)),
         Q_ARG(QString, next.dir),
         Q_ARG(bool, next.interactive),
-        Q_ARG(bool, next.checked));
+        Q_ARG(bool, next.checked),
+        Q_ARG(quint64, m_activeId));
 }
 
 void FileSelectionModel::onScanFinished(const QString &absoluteDir,
                                         const QString &relativeDir,
                                         const QStringList &files,
                                         bool applyCheck, bool checked,
-                                        bool canceled)
+                                        bool canceled, quint64 id)
 {
+    if (id != m_activeId) {
+        return; // canceled, or left over from a previous root
+    }
     // Keep m_scanRunning true while emitting signals so re-entrant paint
     // requests enqueue instead of starting a second worker scan.
     m_scanRunning = true;
@@ -1051,85 +1393,123 @@ void FileSelectionModel::cancelPendingScan()
     m_queue.clear();
     m_inFlight = {};
     m_scanRunning = false;
+    m_activeId = 0;
     if (m_worker) {
-        m_worker->cancel();
+        m_worker->setWanted(0);
     }
 }
 
 void FileSelectionModel::invalidateCache()
 {
+    // A change on disk must not discard folder checks the user asked for.
+    QVector<ScanRequest> pending;
+    if (m_scanRunning && m_inFlight.interactive) {
+        pending.append(m_inFlight);
+    }
+    for (const ScanRequest &queued : m_queue) {
+        if (queued.interactive) {
+            pending.append(queued);
+        }
+    }
     cancelPendingScan();
     m_eligibleCache.clear();
     m_stateCache.clear();
-    m_statCache.clear();
+    if (m_opsWorker) {
+        QMetaObject::invokeMethod(m_opsWorker, "clearStatCache");
+    }
+    for (const ScanRequest &request : pending) {
+        enqueueScan(request);
+    }
     emit folderStatesChanged();
 }
 
 QStringList FileSelectionModel::selectedFiles() const { return m_selected; }
 
-namespace {
-
-// Counts line breaks from raw bytes without decoding or UTF-8 validation.
-int countLinesFast(const QString &path)
+void FileSelectionModel::requestStats()
 {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return 0;
+    if (!m_opsWorker || m_restoring) {
+        return;
     }
-    qint64 breaks = 0;
-    char last = 0;
-    bool prevCr = false;
-    bool hasContent = false;
-    while (!file.atEnd()) {
-        const QByteArray chunk = file.read(64 * 1024);
-        if (chunk.isEmpty()) {
-            break;
-        }
-        hasContent = true;
-        for (char c : chunk) {
-            if (c == '\r') {
-                ++breaks;
-                prevCr = true;
-            } else if (c == '\n') {
-                if (!prevCr) {
-                    ++breaks;
-                }
-                prevCr = false;
-            } else {
-                prevCr = false;
-            }
-            last = c;
-        }
-    }
-    if (!hasContent) {
-        return 0;
-    }
-    const bool endsWithBreak = (last == '\n' || last == '\r');
-    return static_cast<int>(breaks + (endsWithBreak ? 0 : 1));
+    m_activeOpsId = ++m_lastOpsId;
+    m_opsWorker->setWanted(m_activeOpsId);
+    QMetaObject::invokeMethod(m_opsWorker, "computeStats", Qt::QueuedConnection,
+                              Q_ARG(QString, m_root),
+                              Q_ARG(QStringList, m_selected),
+                              Q_ARG(quint64, m_activeOpsId));
 }
 
-} // namespace
-
-FileSelectionModel::Stats FileSelectionModel::stats() const
+void FileSelectionModel::requestExport(const QString &outputPath,
+                                       bool toClipboard)
 {
-    Stats totals;
-    totals.fileCount = m_selected.size();
-    for (const QString &rel : m_selected) {
-        const QString abs = QDir(m_root).absoluteFilePath(rel);
-        const QFileInfo info(abs);
-        const qint64 mtime = info.lastModified().toMSecsSinceEpoch();
-        totals.totalBytes += info.size();
-        auto cached = m_statCache.constFind(abs);
-        if (cached != m_statCache.constEnd() && cached->size == info.size()
-            && cached->mtime == mtime) {
-            totals.totalLines += cached->lines;
-            continue;
-        }
-        const int lines = countLinesFast(abs);
-        m_statCache.insert(abs, {info.size(), mtime, lines});
-        totals.totalLines += lines;
+    if (!m_opsWorker) {
+        return;
     }
-    return totals;
+    m_activeOpsId = ++m_lastOpsId;
+    m_opsWorker->setWanted(m_activeOpsId);
+    QMetaObject::invokeMethod(m_opsWorker, "exportBundle", Qt::QueuedConnection,
+                              Q_ARG(QString, m_root),
+                              Q_ARG(QStringList, m_selected),
+                              Q_ARG(QString, outputPath),
+                              Q_ARG(bool, toClipboard),
+                              Q_ARG(quint64, m_activeOpsId));
+}
+
+void FileSelectionModel::requestLoadManifest(const QString &filePath)
+{
+    if (!m_opsWorker) {
+        return;
+    }
+    m_activeOpsId = ++m_lastOpsId;
+    m_opsWorker->setWanted(m_activeOpsId);
+    QMetaObject::invokeMethod(m_opsWorker, "loadManifest", Qt::QueuedConnection,
+                              Q_ARG(QString, m_root),
+                              Q_ARG(QString, filePath),
+                              Q_ARG(quint64, m_activeOpsId));
+}
+
+void FileSelectionModel::onStatsComputed(int fileCount, qint64 totalBytes,
+                                         qint64 totalLines, quint64 id)
+{
+    if (id != m_activeOpsId) {
+        return;
+    }
+    m_cachedStats = {fileCount, totalBytes, totalLines};
+    emit statsReady(m_cachedStats);
+}
+
+void FileSelectionModel::onExportComputed(
+    const CodeTreeExporter::Result &result, bool toClipboard,
+    const QString &error, quint64 id)
+{
+    if (id != m_activeOpsId) {
+        return;
+    }
+    emit exportReady(result, toClipboard, error);
+}
+
+void FileSelectionModel::onManifestLoaded(const QStringList &files,
+                                          const QString &error, quint64 id)
+{
+    if (m_restoring && id == m_activeFilterId) {
+        m_restoring = false;
+        if (error.isEmpty()) {
+            m_selected = files;
+            persist();
+            refreshCachedStates();
+            emit changed(); // triggers requestStats()
+        }
+        return;
+    }
+    if (id != m_activeOpsId) {
+        return;
+    }
+    if (error.isEmpty()) {
+        m_selected = files;
+        persist();
+        refreshCachedStates();
+        emit changed();
+    }
+    emit manifestLoadReady(files, error);
 }
 
 void FileSelectionModel::clear()
@@ -1176,22 +1556,22 @@ void FileSelectionModel::restorePersisted()
     if (json.isEmpty()) {
         return;
     }
+    // Collect candidates only; filtering against disk happens on the worker.
+    QStringList candidates;
     const QJsonDocument doc = QJsonDocument::fromJson(json);
     const QJsonArray files = doc.object().value(QStringLiteral("files")).toArray();
     for (const QJsonValue &value : files) {
-        if (!value.isString()) {
-            continue;
-        }
-        const QString rel = normalizeRelative(value.toString());
-        if (rel.isEmpty() || TextFileIO::probeFile(QDir(m_root).absoluteFilePath(rel)).kind
-            != TextFileIO::FileKind::Text) {
-            continue;
-        }
-        auto it = std::lower_bound(m_selected.begin(), m_selected.end(), rel, pathLess);
-        if (it == m_selected.end() || *it != rel) {
-            m_selected.insert(it, rel);
+        if (value.isString()) {
+            candidates.append(value.toString());
         }
     }
+    m_restoring = true;
+    m_activeFilterId = ++m_lastOpsId;
+    m_opsWorker->setWanted(m_activeFilterId);
+    QMetaObject::invokeMethod(m_opsWorker, "filterSelection", Qt::QueuedConnection,
+                              Q_ARG(QString, m_root),
+                              Q_ARG(QStringList, candidates),
+                              Q_ARG(quint64, m_activeOpsId));
 }
 
 bool FileSelectionModel::saveManifest(const QString &filePath, QString *error) const
@@ -1222,43 +1602,7 @@ bool FileSelectionModel::saveManifest(const QString &filePath, QString *error) c
     return true;
 }
 
-bool FileSelectionModel::loadManifest(const QString &filePath, QString *error)
-{
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly)) {
-        if (error) {
-            *error = file.errorString();
-        }
-        return false;
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isObject()) {
-        if (error) {
-            *error = QStringLiteral("Invalid selection manifest JSON");
-        }
-        return false;
-    }
-    const QJsonArray files = doc.object().value(QStringLiteral("files")).toArray();
-    QStringList loaded;
-    for (const QJsonValue &value : files) {
-        if (!value.isString()) {
-            continue;
-        }
-        const QString rel = normalizeRelative(value.toString());
-        if (rel.isEmpty() || TextFileIO::probeFile(QDir(m_root).absoluteFilePath(rel)).kind
-            != TextFileIO::FileKind::Text) {
-            continue;
-        }
-        loaded.append(rel);
-    }
-    std::sort(loaded.begin(), loaded.end(), pathLess);
-    loaded.erase(std::unique(loaded.begin(), loaded.end()), loaded.end());
-    m_selected = loaded;
-    persist();
-    refreshCachedStates();
-    emit changed();
-    return true;
-}
+
 ```
 
 // File: src\core\fileselectionmodel.h
@@ -1266,12 +1610,15 @@ bool FileSelectionModel::loadManifest(const QString &filePath, QString *error)
 ```h
 #pragma once
 
+#include "core/codetreeexporter.h"
+
 #include <QHash>
 #include <QObject>
 #include <QStringList>
 #include <QVector>
 #include <Qt>
 
+class FileOpsWorker;
 class FolderScanWorker;
 class QThread;
 
@@ -1297,18 +1644,27 @@ public:
     Qt::CheckState folderCheckState(const QString &relativeDir) const;
 
     QStringList selectedFiles() const;
-    Stats stats() const;
+    // Returns the last asynchronously computed stats (never reads files).
+    Stats stats() const { return m_cachedStats; }
     void clear();
     void invalidateCache();
 
     bool saveManifest(const QString &filePath, QString *error = nullptr) const;
-    bool loadManifest(const QString &filePath, QString *error = nullptr);
+    // Asynchronous file-reading operations (never block the UI thread).
+    void requestStats();
+    void requestExport(const QString &outputPath, bool toClipboard);
+    void requestLoadManifest(const QString &filePath);
+
     void setAutoPersist(bool enabled) { m_autoPersist = enabled; }
     void cancelPendingScan();
 
 signals:
     void changed();
     void folderStatesChanged();
+    void statsReady(const Stats &stats);
+    void exportReady(const CodeTreeExporter::Result &result,
+                     bool toClipboard, const QString &error);
+    void manifestLoadReady(const QStringList &files, const QString &error);
     void scanStarted(const QString &relativeDir, bool interactive);
     void scanProgress(int percent);
     void scanFinished();
@@ -1316,7 +1672,13 @@ signals:
 private slots:
     void onScanFinished(const QString &absoluteDir, const QString &relativeDir,
                         const QStringList &files, bool applyCheck,
-                        bool checked, bool canceled);
+                        bool checked, bool canceled, quint64 id);
+    void onStatsComputed(int fileCount, qint64 totalBytes, qint64 totalLines,
+                         quint64 id);
+    void onExportComputed(const CodeTreeExporter::Result &result,
+                          bool toClipboard, const QString &error, quint64 id);
+    void onManifestLoaded(const QStringList &files, const QString &error,
+                          quint64 id);
 
 private:
     struct ScanRequest {
@@ -1338,24 +1700,28 @@ private:
     QString m_root;
     QStringList m_selected; // canonical relative paths, kept sorted
     bool m_autoPersist = true;
+    Stats m_cachedStats;
 
     // Cached eligible text files per absolute folder and tri-state per
     // relative folder. Folder scans run on a worker thread so painting the
     // tree/list never performs synchronous recursive disk I/O.
     mutable QHash<QString, QStringList> m_eligibleCache;
     mutable QHash<QString, Qt::CheckState> m_stateCache;
-    struct FileStat {
-        qint64 size = 0;
-        qint64 mtime = 0;
-        int lines = 0;
-    };
-    mutable QHash<QString, FileStat> m_statCache;
 
     QThread *m_scanThread = nullptr;
     FolderScanWorker *m_worker = nullptr;
     QVector<ScanRequest> m_queue;
     ScanRequest m_inFlight;
     bool m_scanRunning = false;
+    quint64 m_lastId = 0;
+    quint64 m_activeId = 0; // results with any other id are stale
+
+    QThread *m_opsThread = nullptr;
+    FileOpsWorker *m_opsWorker = nullptr;
+    quint64 m_lastOpsId = 0;
+    quint64 m_activeOpsId = 0;
+    quint64 m_activeFilterId = 0;
+    bool m_restoring = false;
 };
 ```
 
@@ -1363,6 +1729,8 @@ private:
 
 ```cpp
 #include "filewatchservice.h"
+
+#include "core/ignorerules.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -1386,9 +1754,19 @@ FileWatchService::FileWatchService(QObject *parent)
 
     connect(m_watcher, &QFileSystemWatcher::directoryChanged,
             this, [this](const QString &dir) {
+                // Forget removed folders so recreated ones get watched again.
+                m_watchedDirs.removeIf([this](const QString &watched) {
+                    if (QFileInfo(watched).isDir()) {
+                        return false;
+                    }
+                    m_watcher->removePath(watched);
+                    return true;
+                });
                 int budget = kMaxWatchedDirs - m_watchedDirs.size();
-                if (budget > 0) {
-                    addDirectoryTree(dir, budget);
+                const QDir changed(dir);
+                for (const QString &child :
+                     changed.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                    addDirectoryTree(changed.filePath(child), budget);
                 }
                 m_dirDebounce->start();
             });
@@ -1424,8 +1802,7 @@ void FileWatchService::addDirectoryTree(const QString &dir, int &budget)
             continue;
         }
         const QString name = QFileInfo(current).fileName();
-        if (name == QStringLiteral(".git") || name == QStringLiteral("build")
-            || name == QStringLiteral("node_modules")) {
+        if (IgnoreRules::isDefaultExcludedDir(name)) {
             continue;
         }
         m_watchedDirs.insert(current);
@@ -1519,10 +1896,12 @@ private:
 ```cpp
 #include "folderscanworker.h"
 
+#include "core/ignorerules.h"
+#include "core/pathutil.h"
 #include "core/textfileio.h"
 
 #include <QDir>
-#include <QDirIterator>
+#include <QFileInfo>
 
 #include <algorithm>
 
@@ -1538,42 +1917,76 @@ bool pathLess(const QString &lhs, const QString &rhs)
 
 void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
                             const QString &relativeDir, bool applyCheck,
-                            bool checked)
+                            bool checked, quint64 id)
 {
-    m_cancel.store(false, std::memory_order_relaxed);
+    IgnoreRules ignores = IgnoreRules::fromRoot(root);
 
-    QStringList allFiles;
-    QDirIterator countIt(absoluteDir,
-                         QDir::Files | QDir::NoDotAndDotDot,
-                         QDirIterator::Subdirectories);
-    while (countIt.hasNext()) {
-        if (m_cancel.load(std::memory_order_relaxed)) {
-            emit finished(absoluteDir, relativeDir, {}, applyCheck, checked, true);
+    // Pruned iterative traversal: excluded directories (build, node_modules,
+    // .git, .gitignore rules) are never entered. Symlinked directories are
+    // not followed, and symlinked files escaping the root are rejected.
+    QVector<QPair<QString, QString>> candidates;
+    QVector<QPair<QString, QString>> dirs{{absoluteDir, relativeDir}};
+    while (!dirs.isEmpty()) {
+        if (m_wanted.load(std::memory_order_relaxed) != id) {
+            emit finished(absoluteDir, relativeDir, {}, applyCheck, checked, true, id);
             return;
         }
-        countIt.next();
-        allFiles.append(countIt.filePath());
+        const auto [dir, rel] = dirs.takeLast();
+        if (rel != QStringLiteral(".")
+            && (IgnoreRules::isDefaultExcludedDir(QFileInfo(dir).fileName())
+                || ignores.isIgnored(dir, true))) {
+            continue;
+        }
+        if (QFile(dir + QStringLiteral("/.gitignore")).exists()) {
+            ignores.loadGitignore(dir, rel);
+        }
+        const QDir directory(dir);
+        const QFileInfoList entries = directory.entryInfoList(
+            QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden);
+        for (const QFileInfo &info : entries) {
+            // Pruned traversal never follows symlinked directories; only
+            // symlinks need a canonical-path check to prevent escaping root.
+            if (info.isSymLink()
+                && !PathUtil::isWithinRoot(root, info.absoluteFilePath())) {
+                continue;
+            }
+            const QString abs = QDir::cleanPath(info.absoluteFilePath());
+            const QString entryRel = QDir(root).relativeFilePath(abs);
+            if (!PathUtil::isSafeRelative(entryRel)) {
+                continue;
+            }
+            if (info.isDir()) {
+                if (info.isSymLink()
+                    || IgnoreRules::isDefaultExcludedDir(info.fileName())) {
+                    continue;
+                }
+                dirs.append({info.absoluteFilePath(), entryRel});
+            } else if (info.isFile()) {
+                if (ignores.isIgnored(abs, false)) {
+                    continue;
+                }
+                candidates.append({abs, entryRel});
+            }
+        }
     }
 
-    const int total = allFiles.size();
+    const int total = candidates.size();
     QStringList eligible;
     for (int i = 0; i < total; ++i) {
-        if (m_cancel.load(std::memory_order_relaxed)) {
-            emit finished(absoluteDir, relativeDir, {}, applyCheck, checked, true);
+        if (m_wanted.load(std::memory_order_relaxed) != id) {
+            emit finished(absoluteDir, relativeDir, {}, applyCheck, checked, true, id);
             return;
         }
-        if (TextFileIO::probeFile(allFiles[i]).kind == TextFileIO::FileKind::Text) {
-            const QString rel = QDir(root).relativeFilePath(allFiles[i]);
-            if (!rel.isEmpty() && !rel.startsWith(QStringLiteral(".."))) {
-                eligible.append(rel);
-            }
+        if (TextFileIO::probeFile(candidates[i].first).kind
+            == TextFileIO::FileKind::Text) {
+            eligible.append(candidates[i].second);
         }
         if ((i + 1) % 128 == 0 || i + 1 == total) {
             emit progress((i + 1) * 100 / std::max(1, total));
         }
     }
     std::sort(eligible.begin(), eligible.end(), pathLess);
-    emit finished(absoluteDir, relativeDir, eligible, applyCheck, checked, false);
+    emit finished(absoluteDir, relativeDir, eligible, applyCheck, checked, false, id);
 }
 ```
 
@@ -1596,21 +2009,319 @@ class FolderScanWorker : public QObject {
 public:
     explicit FolderScanWorker(QObject *parent = nullptr) : QObject(parent) {}
 
-    void cancel() { m_cancel.store(true, std::memory_order_relaxed); }
+    // Called from the UI thread. Any scan with a different id stops; 0 stops all.
+    void setWanted(quint64 id) { m_wanted.store(id, std::memory_order_relaxed); }
 
 public slots:
     void scan(const QString &root, const QString &absoluteDir,
-              const QString &relativeDir, bool applyCheck, bool checked);
+              const QString &relativeDir, bool applyCheck, bool checked, quint64 id);
 
 signals:
     void progress(int percent);
     void finished(const QString &absoluteDir, const QString &relativeDir,
                   const QStringList &files, bool applyCheck, bool checked,
-                  bool canceled);
+                  bool canceled, quint64 id);
 
 private:
-    std::atomic<bool> m_cancel{false};
+    std::atomic<quint64> m_wanted{0};
 };
+```
+
+// File: src\core\ignorerules.cpp
+
+```cpp
+#include "ignorerules.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+
+#include <algorithm>
+
+namespace {
+
+const QStringList kExcludedDirs{
+    QStringLiteral(".git"),
+    QStringLiteral("build"),
+    QStringLiteral("out"),
+    QStringLiteral("node_modules"),
+    QStringLiteral(".vs"),
+    QStringLiteral(".qtcreator"),
+    QStringLiteral("__pycache__"),
+    QStringLiteral(".venv"),
+    QStringLiteral("venv"),
+};
+
+} // namespace
+
+bool IgnoreRules::isDefaultExcludedDir(const QString &dirName)
+{
+    return kExcludedDirs.contains(dirName.toLower());
+}
+
+QRegularExpression IgnoreRules::wildcardRegex(const QString &pattern)
+{
+    QString rx = QStringLiteral("^");
+    for (qsizetype i = 0; i < pattern.size(); ++i) {
+        const QChar c = pattern[i];
+        if (c == u'*') {
+            if (i + 1 < pattern.size() && pattern[i + 1] == u'*') {
+                ++i;
+                if (i + 1 < pattern.size() && pattern[i + 1] == u'/') {
+                    ++i;
+                    rx += QStringLiteral("(?:.*/)?");
+                } else {
+                    rx += QStringLiteral(".*");
+                }
+            } else {
+                rx += QStringLiteral("[^/]*");
+            }
+        } else if (c == u'?') {
+            rx += QStringLiteral("[^/]");
+        } else {
+            rx += QRegularExpression::escape(QString(c));
+        }
+    }
+    rx += u'$';
+    return QRegularExpression(rx);
+}
+
+void IgnoreRules::addLine(const QString &rawLine, const QString &base,
+                          bool dirOnlyDefault)
+{
+    QString line = rawLine.trimmed();
+    if (line.isEmpty() || line.startsWith(u'#')) {
+        return;
+    }
+    Pattern pattern;
+    if (line.startsWith(u'!')) {
+        pattern.negated = true;
+        line = line.mid(1).trimmed();
+    }
+    if (line.isEmpty()) {
+        return;
+    }
+    if (line.endsWith(u'/')) {
+        pattern.dirOnly = true;
+        line.chop(1);
+    } else if (dirOnlyDefault) {
+        pattern.dirOnly = true;
+    }
+    if (line.startsWith(u'/')) {
+        line.remove(0, 1);
+    } else if (!line.contains(u'/')) {
+        pattern.basenameOnly = true;
+    }
+    pattern.base = base;
+    pattern.regex = wildcardRegex(line);
+    if (pattern.regex.isValid()) {
+        m_patterns.append(pattern);
+    }
+}
+
+IgnoreRules IgnoreRules::fromRoot(const QString &root)
+{
+    IgnoreRules rules;
+    rules.m_root = QDir::cleanPath(root);
+    rules.loadGitignore(rules.m_root, QString());
+    return rules;
+}
+
+void IgnoreRules::loadGitignore(const QString &absoluteDir,
+                                const QString &relativeDir)
+{
+    QFile file(QDir(absoluteDir).filePath(QStringLiteral(".gitignore")));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    const QString text = QString::fromUtf8(file.readAll());
+    for (const QString &line : text.split(u'\n')) {
+        addLine(line, relativeDir, false);
+    }
+}
+
+bool IgnoreRules::isIgnored(const QString &absolutePath, bool isDir) const
+{
+    const QString clean = QDir::cleanPath(absolutePath);
+    const QString rel = m_root.isEmpty() ? clean
+                                         : QDir(m_root).relativeFilePath(clean);
+    return isIgnoredRelative(rel, isDir);
+}
+
+bool IgnoreRules::isIgnoredRelative(const QString &relativePath, bool isDir) const
+{
+    QString rel = QDir::fromNativeSeparators(relativePath);
+    while (rel.startsWith(u'/')) {
+        rel.remove(0, 1);
+    }
+    if (rel.isEmpty() || rel == QStringLiteral(".")) {
+        return false;
+    }
+    const QStringList segments = rel.split(u'/', Qt::SkipEmptyParts);
+    // Default exclusions apply to any directory level and cannot be negated.
+    if (isDir && std::any_of(segments.cbegin(), segments.cend(),
+                             [](const QString &name) {
+                                 return IgnoreRules::isDefaultExcludedDir(name);
+                             })) {
+        return true;
+    }
+    if (!isDir) {
+        for (qsizetype i = 0; i + 1 < segments.size(); ++i) {
+            if (IgnoreRules::isDefaultExcludedDir(segments[i])) {
+                return true;
+            }
+        }
+    }
+
+    bool ignored = false;
+    for (const Pattern &pattern : m_patterns) {
+        if (pattern.dirOnly && !isDir) {
+            continue;
+        }
+        QString candidate = rel;
+        if (!pattern.base.isEmpty()) {
+            const QString prefix = pattern.base + u'/';
+            if (!candidate.startsWith(prefix)) {
+                continue;
+            }
+            candidate = candidate.mid(prefix.size());
+        }
+        bool matched = false;
+        if (pattern.basenameOnly) {
+            for (const QString &segment : segments) {
+                if (pattern.regex.match(segment).hasMatch()) {
+                    matched = true;
+                    break;
+                }
+            }
+            // A basename pattern from a nested .gitignore only applies at or
+            // below that directory; candidate is already relative to base.
+            if (!pattern.base.isEmpty()) {
+                matched = false;
+                for (const QString &segment : candidate.split(u'/')) {
+                    if (pattern.regex.match(segment).hasMatch()) {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+        } else {
+            matched = pattern.regex.match(candidate).hasMatch();
+        }
+        if (matched) {
+            ignored = !pattern.negated;
+        }
+    }
+    return ignored;
+}
+```
+
+// File: src\core\ignorerules.h
+
+```h
+#pragma once
+
+#include <QRegularExpression>
+#include <QString>
+#include <QVector>
+
+// Single source of truth for directories skipped by both the folder scanner
+// and the filesystem watcher, plus optional .gitignore pattern matching.
+class IgnoreRules {
+public:
+    static bool isDefaultExcludedDir(const QString &dirName);
+
+    static IgnoreRules fromRoot(const QString &root);
+    void loadGitignore(const QString &absoluteDir, const QString &relativeDir);
+
+    bool isIgnored(const QString &absolutePath, bool isDir) const;
+    bool isIgnoredRelative(const QString &relativePath, bool isDir) const;
+
+private:
+    struct Pattern {
+        QRegularExpression regex;
+        QString base; // directory (relative to root) containing the .gitignore
+        bool basenameOnly = false;
+        bool dirOnly = false;
+        bool negated = false;
+    };
+
+    static QRegularExpression wildcardRegex(const QString &pattern);
+    void addLine(const QString &line, const QString &base, bool dirOnlyDefault);
+
+    QString m_root;
+    QVector<Pattern> m_patterns;
+};
+```
+
+// File: src\core\pathutil.cpp
+
+```cpp
+#include "pathutil.h"
+
+#include <QDir>
+#include <QFileInfo>
+
+namespace PathUtil {
+
+bool isSafeRelative(const QString &relativePath)
+{
+    QString rel = QDir::fromNativeSeparators(relativePath.trimmed());
+    if (rel.isEmpty() || rel == QStringLiteral(".") || QDir::isAbsolutePath(rel)) {
+        return false;
+    }
+    return rel != QStringLiteral("..") && !rel.startsWith(QStringLiteral("../"));
+}
+
+bool isWithinRoot(const QString &root, const QString &candidatePath)
+{
+    if (root.isEmpty() || candidatePath.isEmpty()) {
+        return false;
+    }
+    const QFileInfo rootInfo(root);
+    const QFileInfo candidateInfo(candidatePath);
+    const QString canonicalRoot = rootInfo.isSymLink()
+                                      ? rootInfo.canonicalFilePath()
+                                      : QDir::cleanPath(rootInfo.absoluteFilePath());
+    const QString canonicalCandidate = candidateInfo.canonicalFilePath();
+    if (canonicalRoot.isEmpty() || canonicalCandidate.isEmpty()) {
+        return false;
+    }
+    const auto sensitivity =
+#ifdef Q_OS_WIN
+        Qt::CaseInsensitive;
+#else
+        Qt::CaseSensitive;
+#endif
+    QString prefix = QDir::fromNativeSeparators(canonicalRoot);
+    if (!prefix.endsWith(u'/')) {
+        prefix += u'/';
+    }
+    const QString target = QDir::fromNativeSeparators(canonicalCandidate);
+    return target.compare(prefix, sensitivity) == 0
+           || target.startsWith(prefix, sensitivity);
+}
+
+} // namespace PathUtil
+```
+
+// File: src\core\pathutil.h
+
+```h
+#pragma once
+
+#include <QString>
+
+namespace PathUtil {
+
+// True for relative paths that stay inside their root. Allows names such as
+// "..notes" while rejecting "..", "../foo", and absolute paths.
+bool isSafeRelative(const QString &relativePath);
+
+// Compares canonical paths so symlinks inside the root cannot escape it.
+bool isWithinRoot(const QString &root, const QString &candidatePath);
+
+} // namespace PathUtil
 ```
 
 // File: src\core\textfileio.cpp
@@ -1620,6 +2331,7 @@ private:
 
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QSaveFile>
 #include <QStringConverter>
 #include <QStringDecoder>
@@ -1690,19 +2402,65 @@ bool isUtf8Valid(const QByteArray &data)
     return true;
 }
 
-QString decodeLatin1(const QByteArray &data)
+// Windows-1252 replacements for C1 control bytes 0x80..0x9F (undefined slots
+// map to their identical Unicode code point so they round-trip).
+constexpr char16_t kCp1252High[32]{
+    0x20ac, 0x0081, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021,
+    0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008d, 0x017d, 0x008f,
+    0x0090, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
+    0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x009d, 0x017e, 0x0178,
+};
+
+QString decodeWindows1252(const QByteArray &data)
 {
-    // Qt builds with ICU can decode Windows-1252; otherwise fall back to
-    // Latin-1 so 8-bit text files round-trip without corruption.
-    if (auto encoding = QStringConverter::encodingForName("windows-1252")) {
-        QStringDecoder decoder(*encoding);
-        const QString text = decoder.decode(data);
-        if (!decoder.hasError()) {
+    // Qt's ICU-backed codec handles Windows-1252 when available.
+    QStringDecoder icu(QStringLiteral("windows-1252"));
+    if (icu.isValid()) {
+        const QString text = icu.decode(data);
+        if (!icu.hasError()) {
             return text;
         }
     }
-    QStringDecoder decoder(QStringConverter::Latin1);
-    return decoder.decode(data);
+    QString text;
+    text.reserve(data.size());
+    for (unsigned char b : data) {
+        text += b < 0x80 || b >= 0xa0 ? QChar(b)
+                                      : QChar(kCp1252High[b - 0x80]);
+    }
+    return text;
+}
+
+bool encodeWindows1252(const QString &text, QByteArray *out)
+{
+    QStringEncoder icu(QStringLiteral("windows-1252"));
+    if (icu.isValid()) {
+        *out = icu.encode(text);
+        if (!icu.hasError()) {
+            return true;
+        }
+    }
+    QByteArray encoded;
+    encoded.reserve(text.size());
+    for (QChar ch : text) {
+        const ushort cp = ch.unicode();
+        if (cp < 0x80 || (cp >= 0xa0 && cp <= 0xff)) {
+            encoded.append(static_cast<char>(cp));
+            continue;
+        }
+        int found = -1;
+        for (int i = 0; i < 32; ++i) {
+            if (kCp1252High[i] == cp) {
+                found = 0x80 + i;
+                break;
+            }
+        }
+        if (found < 0) {
+            return false;
+        }
+        encoded.append(static_cast<char>(found));
+    }
+    *out = encoded;
+    return true;
 }
 
 bool encodeText(const QString &text, Encoding encoding, QByteArray *out)
@@ -1723,18 +2481,8 @@ bool encodeText(const QString &text, Encoding encoding, QByteArray *out)
         *out = QByteArray(kUtf16BeBom, 2) + encoder.encode(text);
         return !encoder.hasError();
     }
-    case Encoding::Latin1: {
-        if (auto encodingForName = QStringConverter::encodingForName("windows-1252")) {
-            QStringEncoder encoder(*encodingForName);
-            *out = encoder.encode(text);
-            if (!encoder.hasError()) {
-                return true;
-            }
-        }
-        QStringEncoder encoder(QStringConverter::Latin1);
-        *out = encoder.encode(text);
-        return !encoder.hasError();
-    }
+    case Encoding::Latin1:
+        return encodeWindows1252(text, out);
     case Encoding::Utf8:
         break;
     }
@@ -1778,20 +2526,48 @@ QString applyLineEndings(QString text, LineEnding ending)
     return text;
 }
 
-QString applyLineEndings(const QString &text, const QVector<LineEnding> &endings)
+QString endingString(LineEnding ending)
 {
+    if (ending == LineEnding::Crlf) {
+        return QStringLiteral("\r\n");
+    }
+    if (ending == LineEnding::Cr) {
+        return QStringLiteral("\r");
+    }
+    return QStringLiteral("\n");
+}
+
+// Aligns original Mixed endings by the content of the line preceding each
+// break, so inserting or deleting lines elsewhere does not shift endings to
+// the wrong lines. New lines use the most frequent original ending.
+QString applyLineEndings(const QString &text, const Document &doc)
+{
+    if (doc.lineEnding != LineEnding::Mixed) {
+        return applyLineEndings(text, doc.lineEnding);
+    }
+
+    QHash<QString, LineEnding> endingAfterLine;
+    QHash<LineEnding, int> counts;
+    const QStringList originalLines = doc.text.split(u'\n');
+    for (qsizetype i = 0;
+         i < doc.lineEndings.size() && i < originalLines.size(); ++i) {
+        endingAfterLine.insert(originalLines[i], doc.lineEndings[i]);
+        ++counts[doc.lineEndings[i]];
+    }
+    LineEnding dominant = LineEnding::Lf;
+    int best = -1;
+    for (LineEnding ending : doc.lineEndings) {
+        if (counts[ending] > best) {
+            best = counts[ending];
+            dominant = ending;
+        }
+    }
+
     const QStringList lines = text.split(u'\n');
     QString out;
     for (qsizetype i = 0; i + 1 < lines.size(); ++i) {
         out += lines[i];
-        const LineEnding ending = i < endings.size() ? endings[i] : LineEnding::Lf;
-        if (ending == LineEnding::Crlf) {
-            out += QStringLiteral("\r\n");
-        } else if (ending == LineEnding::Cr) {
-            out += u'\r';
-        } else {
-            out += u'\n';
-        }
+        out += endingString(endingAfterLine.value(lines[i], dominant));
     }
     out += lines.last();
     return out;
@@ -1936,30 +2712,41 @@ Document load(const QString &filePath, qint64 maxTextBytes)
     }
 
     doc.encoding = detectEncoding(data);
+    bool damaged = false;
     switch (doc.encoding) {
     case Encoding::Utf8Bom: {
         QStringDecoder decoder(QStringConverter::Utf8);
         doc.text = decoder.decode(data.sliced(3));
+        damaged = decoder.hasError();
         break;
     }
     case Encoding::Utf16LeBom: {
         QStringDecoder decoder(QStringConverter::Utf16LE);
         doc.text = decoder.decode(data.sliced(2));
+        damaged = decoder.hasError() || data.size() % 2 != 0;
         break;
     }
     case Encoding::Utf16BeBom: {
         QStringDecoder decoder(QStringConverter::Utf16BE);
         doc.text = decoder.decode(data.sliced(2));
+        damaged = decoder.hasError() || data.size() % 2 != 0;
         break;
     }
     case Encoding::Latin1:
-        doc.text = decodeLatin1(data);
+        doc.text = decodeWindows1252(data);
         break;
     case Encoding::Utf8: {
         QStringDecoder decoder(QStringConverter::Utf8);
         doc.text = decoder.decode(data);
         break;
     }
+    }
+
+    if (damaged) {
+        // Saving replacement characters would destroy the original bytes.
+        doc.text.clear();
+        doc.error = QStringLiteral("Invalid byte sequence for the file's BOM");
+        return doc;
     }
 
     doc.lineEnding = detectLineEnding(doc.text);
@@ -1988,9 +2775,7 @@ bool save(const QString &filePath, const QString &text, Encoding encoding,
 
 bool save(const Document &doc, const QString &text, QString *error)
 {
-    const QString converted = doc.lineEnding == LineEnding::Mixed
-                                  ? applyLineEndings(text, doc.lineEndings)
-                                  : applyLineEndings(text, doc.lineEnding);
+    const QString converted = applyLineEndings(text, doc);
     QByteArray encoded;
     if (!encodeText(converted, doc.encoding, &encoded)) {
         if (error) {
@@ -2146,8 +2931,6 @@ void ThemeManager::setMode(Mode mode)
 
 void ThemeManager::apply() const
 {
-    QPalette palette = qApp->style()->standardPalette();
-
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     auto *hints = QGuiApplication::styleHints();
     switch (m_mode) {
@@ -2162,6 +2945,7 @@ void ThemeManager::apply() const
         break;
     }
 #else
+    QPalette palette = qApp->style()->standardPalette();
     // Qt < 6.8 has no styleHints()->setColorScheme(); apply a palette-based
     // fallback for explicit Dark/Light while System keeps the OS palette.
     if (m_mode == Mode::Dark) {
@@ -2186,8 +2970,8 @@ void ThemeManager::apply() const
         palette.setColor(QPalette::Highlight, QColor(38, 96, 186));
         palette.setColor(QPalette::HighlightedText, Qt::white);
     }
-#endif
     qApp->setPalette(palette);
+#endif
 }
 ```
 
@@ -2331,6 +3115,13 @@ protected:
             QStyleOptionViewItem opt;
             opt.initFrom(this);
             opt.rect = visualRect(idx);
+            opt.features |= QStyleOptionViewItem::HasCheckIndicator;
+            const QVariant state = idx.data(Qt::CheckStateRole);
+            if (state.isValid()) {
+                opt.state |= state.toInt() == Qt::Unchecked
+                                 ? QStyle::State_Off
+                                 : QStyle::State_On;
+            }
             const QRect checkRect = style()->subElementRect(
                 QStyle::SE_ItemViewItemCheckIndicator, &opt, this);
             onCheckbox = checkRect.contains(event->pos());
@@ -2615,6 +3406,7 @@ private:
 #include "core/codetreeexporter.h"
 #include "core/fileselectionmodel.h"
 #include "core/filewatchservice.h"
+#include "core/pathutil.h"
 #include "ui/filelistpane.h"
 #include "ui/foldertreepane.h"
 #include "ui/selectionsummarypane.h"
@@ -2718,6 +3510,47 @@ MainWindow::MainWindow(QWidget *parent)
             this, &MainWindow::onFileActivated);
     connect(m_selection, &FileSelectionModel::changed,
             this, &MainWindow::onSelectionChanged);
+    connect(m_selection, &FileSelectionModel::statsReady, this,
+            [this](const FileSelectionModel::Stats &stats) {
+                m_selectionStats = stats;
+                m_summaryPane->setStats(stats);
+                updateStatus();
+            });
+    connect(m_selection, &FileSelectionModel::exportReady, this,
+            [this](const CodeTreeExporter::Result &result, bool toClipboard,
+                   const QString &error) {
+                if (!error.isEmpty()) {
+                    QMessageBox::warning(this, QStringLiteral("Export failed"),
+                                         error);
+                    return;
+                }
+                if (toClipboard) {
+                    qApp->clipboard()->setText(result.content);
+                }
+                QString message =
+                    QStringLiteral("Exported %1 files | %2 bytes | %3 lines")
+                        .arg(result.fileCount)
+                        .arg(result.totalBytes)
+                        .arg(result.totalLines);
+                if (!result.skipped.isEmpty()) {
+                    message += QStringLiteral(" | %1 skipped")
+                                   .arg(result.skipped.size());
+                    QMessageBox::information(
+                        this, QStringLiteral("Export completed"),
+                        message + QStringLiteral("\n\nSkipped (missing, "
+                                                 "unreadable, binary, ignored, "
+                                                 "or too large):\n")
+                                      + result.skipped.join(u'\n'));
+                }
+                statusBar()->showMessage(message, 10000);
+            });
+    connect(m_selection, &FileSelectionModel::manifestLoadReady, this,
+            [this](const QStringList &, const QString &error) {
+                if (!error.isEmpty()) {
+                    QMessageBox::warning(this, QStringLiteral("Load Selection"),
+                                         error);
+                }
+            });
     connect(m_editorPane, &TextEditorPane::dirtyChanged,
             this, &MainWindow::onEditorDirty);
     connect(m_editorPane, &TextEditorPane::statusChanged,
@@ -2954,11 +3787,7 @@ void MainWindow::openFile(const QString &path)
         return;
     }
     const QString canonical = info.canonicalFilePath();
-    const QString rel = m_root.isEmpty()
-                            ? QStringLiteral("..")
-                            : QDir(m_root).relativeFilePath(canonical);
-    if (rel == QStringLiteral("..") || rel.startsWith(QStringLiteral("../"))
-        || QDir::isAbsolutePath(rel)) {
+    if (!PathUtil::isWithinRoot(m_root, canonical)) {
         if (!applyRoot(info.absoluteDir().canonicalPath())) {
             return;
         }
@@ -3041,7 +3870,8 @@ void MainWindow::refreshViews()
 
 void MainWindow::onSelectionChanged()
 {
-    m_selectionStats = m_selection->stats();
+    m_selectionStats = {static_cast<int>(m_selection->selectedFiles().size()),
+                        0, 0};
     m_summaryPane->setStats(m_selectionStats);
     updateStatus();
 }
@@ -3103,8 +3933,10 @@ bool MainWindow::promptSaveIfDirty()
 bool MainWindow::saveCurrentFile(QString *error)
 {
     const QString path = m_currentFile;
-    m_watcher->suppressPath(path);
     const bool ok = m_editorPane->save(error);
+    if (ok) {
+        m_watcher->suppressPath(path); // the event arrives later
+    }
     m_watcher->watchFile(path);
     return ok;
 }
@@ -3138,10 +3970,7 @@ void MainWindow::loadSelection()
     if (path.isEmpty()) {
         return;
     }
-    QString error;
-    if (!m_selection->loadManifest(path, &error)) {
-        QMessageBox::warning(this, QStringLiteral("Load Selection"), error);
-    }
+    m_selection->requestLoadManifest(path);
 }
 
 void MainWindow::exportBundle(bool toClipboard)
@@ -3151,38 +3980,22 @@ void MainWindow::exportBundle(bool toClipboard)
                                  QStringLiteral("No files are selected for export."));
         return;
     }
-    CodeTreeExporter::Result result;
-    if (toClipboard) {
-        result = CodeTreeExporter::build(m_root, m_selection->selectedFiles());
-        qApp->clipboard()->setText(result.content);
-    } else {
-        const QString path = QFileDialog::getSaveFileName(
+    // The export reads from disk, so offer to save editor changes first.
+    if (!promptSaveIfDirty()) {
+        return;
+    }
+    QString outputPath;
+    if (!toClipboard) {
+        outputPath = QFileDialog::getSaveFileName(
             this, QStringLiteral("Export codetree.txt"),
             QDir(m_root).filePath(QStringLiteral("codetree.txt")),
             QStringLiteral("Text Files (*.txt);;All Files (*)"));
-        if (path.isEmpty()) {
-            return;
-        }
-        QString error;
-        if (!CodeTreeExporter::writeToFile(m_root, m_selection->selectedFiles(),
-                                           path, &result, &error)) {
-            QMessageBox::warning(this, QStringLiteral("Export failed"), error);
+        if (outputPath.isEmpty()) {
             return;
         }
     }
-    QString message = QStringLiteral("Exported %1 files | %2 bytes | %3 lines")
-                          .arg(result.fileCount)
-                          .arg(result.totalBytes)
-                          .arg(result.totalLines);
-    if (!result.skipped.isEmpty()) {
-        message += QStringLiteral(" | %1 skipped").arg(result.skipped.size());
-        QMessageBox::information(
-            this, QStringLiteral("Export completed"),
-            message + QStringLiteral("\n\nSkipped (missing, unreadable, binary, "
-                                     "or too large):\n")
-                          + result.skipped.join(u'\n'));
-    }
-    statusBar()->showMessage(message, 10000);
+    statusBar()->showMessage(QStringLiteral("Exporting..."));
+    m_selection->requestExport(outputPath, toClipboard);
 }
 
 void MainWindow::setZoomPercent(int percent)
@@ -3390,6 +4203,7 @@ private:
 #include "selectionproxymodel.h"
 
 #include "core/fileselectionmodel.h"
+#include "core/pathutil.h"
 #include "core/textfileio.h"
 
 #include <QDir>
@@ -3477,6 +4291,9 @@ SelectionProxyModel::ProbeKind SelectionProxyModel::probe(
         return ProbeKind::Unreadable;
     }
     const QString absolute = absolutePath(index);
+    if (!PathUtil::isWithinRoot(m_root, absolute)) {
+        return ProbeKind::Unreadable;
+    }
     auto it = m_probeCache.constFind(absolute);
     if (it != m_probeCache.constEnd()) {
         return it.value();
@@ -3496,7 +4313,8 @@ QVariant SelectionProxyModel::data(const QModelIndex &index, int role) const
         return QIdentityProxyModel::data(index, role);
     }
     const QString rel = relativePath(index);
-    if (rel.isEmpty() || rel.startsWith(QStringLiteral(".."))) {
+    if (rel.isEmpty() || (rel != QStringLiteral(".")
+                          && !PathUtil::isSafeRelative(rel))) {
         return QIdentityProxyModel::data(index, role);
     }
 
@@ -3533,7 +4351,9 @@ bool SelectionProxyModel::setData(const QModelIndex &index, const QVariant &valu
         return QIdentityProxyModel::setData(index, value, role);
     }
     const QString rel = relativePath(index);
-    if (rel.isEmpty() || rel.startsWith(QStringLiteral(".."))) {
+    if (rel.isEmpty() || (rel != QStringLiteral(".")
+                          && !PathUtil::isSafeRelative(rel))
+        || !PathUtil::isWithinRoot(m_root, absolutePath(index))) {
         return false;
     }
     const bool checked = value.toInt() != Qt::Unchecked;
@@ -3555,7 +4375,9 @@ Qt::ItemFlags SelectionProxyModel::flags(const QModelIndex &index) const
         return base;
     }
     const QString rel = relativePath(index);
-    if (rel.isEmpty() || rel.startsWith(QStringLiteral(".."))) {
+    if (rel.isEmpty() || (rel != QStringLiteral(".")
+                          && !PathUtil::isSafeRelative(rel))
+        || !PathUtil::isWithinRoot(m_root, absolutePath(index))) {
         return base;
     }
     const QFileInfo info(absolutePath(index));
@@ -3711,26 +4533,24 @@ SelectionSummaryPane::SelectionSummaryPane(QWidget *parent)
     layout->addWidget(m_totals);
     layout->addLayout(buttons);
 
-    connect(removeButton, &QPushButton::clicked, this, [this]() {
-        if (m_list->currentItem()) {
-            emit removeRequested(m_list->currentItem()->text());
+    const auto removeSelected = [this]() {
+        // Copy the paths first: each removal rebuilds the list.
+        QStringList paths;
+        for (const QListWidgetItem *item : m_list->selectedItems()) {
+            paths.append(item->text());
         }
-    });
+        for (const QString &path : paths) {
+            emit removeRequested(path);
+        }
+    };
+    connect(removeButton, &QPushButton::clicked, this, removeSelected);
     connect(clearButton, &QPushButton::clicked, this, &SelectionSummaryPane::clearRequested);
     connect(saveButton, &QPushButton::clicked, this, &SelectionSummaryPane::saveRequested);
     connect(loadButton, &QPushButton::clicked, this, &SelectionSummaryPane::loadRequested);
     connect(static_cast<SummaryListWidget *>(m_list), &SummaryListWidget::removeCurrent,
-            this, [this]() {
-                if (m_list->currentItem()) {
-                    emit removeRequested(m_list->currentItem()->text());
-                }
-            });
+            this, removeSelected);
     connect(static_cast<SummaryListWidget *>(m_list), &SummaryListWidget::contextRemove,
-            this, [this]() {
-                if (m_list->currentItem()) {
-                    emit removeRequested(m_list->currentItem()->text());
-                }
-            });
+            this, removeSelected);
 }
 
 void SelectionSummaryPane::setSelectionModel(FileSelectionModel *selection)
@@ -4045,7 +4865,11 @@ bool TextEditorPane::save(QString *error)
         }
         return false;
     }
-    if (!TextFileIO::save(m_document, m_editor->toPlainText(), error)) {
+    // toPlainText() turns non-breaking spaces into ordinary spaces, which
+    // would silently rewrite the file. toRawText() keeps them.
+    QString text = m_editor->document()->toRawText();
+    text.replace(QChar::ParagraphSeparator, u'\n');
+    if (!TextFileIO::save(m_document, text, error)) {
         return false;
     }
     m_editor->document()->setModified(false);
