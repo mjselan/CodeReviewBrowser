@@ -17,8 +17,11 @@ class FileOpsWorker : public QObject {
 public:
     explicit FileOpsWorker(QObject *parent = nullptr) : QObject(parent) {}
 
-    // Called from the UI thread; 0 cancels all in-flight work.
-    void setWanted(quint64 id) { m_wanted.store(id, std::memory_order_relaxed); }
+    // Called from the UI thread; 0 cancels all in-flight work. Stats and
+    // export/manifest/filter operations run on independent channels so
+    // requesting stats never cancels an in-flight export or manifest load.
+    void setWantedStats(quint64 id) { m_wantedStats.store(id, std::memory_order_relaxed); }
+    void setWantedOps(quint64 id) { m_wantedOps.store(id, std::memory_order_relaxed); }
 
 public slots:
     void clearStatCache() { m_statCache.clear(); }
@@ -45,6 +48,7 @@ private:
     };
     int countLines(const QString &path);
 
-    std::atomic<quint64> m_wanted{0};
+    std::atomic<quint64> m_wantedStats{0};
+    std::atomic<quint64> m_wantedOps{0};
     QHash<QString, CachedStat> m_statCache;
 };

@@ -21,9 +21,9 @@ bool isWithinRoot(const QString &root, const QString &candidatePath)
     }
     const QFileInfo rootInfo(root);
     const QFileInfo candidateInfo(candidatePath);
-    const QString canonicalRoot = rootInfo.isSymLink()
-                                      ? rootInfo.canonicalFilePath()
-                                      : QDir::cleanPath(rootInfo.absoluteFilePath());
+    // Always resolve symlinks anywhere in the path (ancestors included),
+    // so a symlinked /var or home dir cannot escape the root.
+    const QString canonicalRoot = rootInfo.canonicalFilePath();
     const QString canonicalCandidate = candidateInfo.canonicalFilePath();
     if (canonicalRoot.isEmpty() || canonicalCandidate.isEmpty()) {
         return false;
@@ -34,13 +34,22 @@ bool isWithinRoot(const QString &root, const QString &candidatePath)
 #else
         Qt::CaseSensitive;
 #endif
-    QString prefix = QDir::fromNativeSeparators(canonicalRoot);
-    if (!prefix.endsWith(u'/')) {
-        prefix += u'/';
-    }
+    const QString rootClean = QDir::fromNativeSeparators(canonicalRoot);
     const QString target = QDir::fromNativeSeparators(canonicalCandidate);
-    return target.compare(prefix, sensitivity) == 0
-           || target.startsWith(prefix, sensitivity);
+    // candidate == root is within the root.
+    if (target.compare(rootClean, sensitivity) == 0) {
+        return true;
+    }
+    // A trailing '/' on the prefix avoids sibling collisions (/proj vs /proj2).
+    const QString prefix =
+        rootClean.endsWith(u'/') ? rootClean : rootClean + u'/';
+    return target.startsWith(prefix, sensitivity);
+}
+
+bool pathLess(const QString &lhs, const QString &rhs)
+{
+    const int fold = QString::compare(lhs.toCaseFolded(), rhs.toCaseFolded());
+    return fold != 0 ? fold < 0 : lhs < rhs;
 }
 
 } // namespace PathUtil

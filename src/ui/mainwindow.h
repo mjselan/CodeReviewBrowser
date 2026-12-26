@@ -18,6 +18,8 @@ class QMenu;
 class QProgressDialog;
 class QSplitter;
 
+class TestMainWindow;
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -54,6 +56,7 @@ private slots:
     void setReadOnly(bool readOnly);
 
 private:
+    friend class TestMainWindow;
     bool applyRoot(const QString &path, bool pushHistory = true);
     bool saveCurrentFile(QString *error = nullptr);
     void populateRecentMenu();

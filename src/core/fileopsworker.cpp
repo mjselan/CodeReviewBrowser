@@ -59,7 +59,7 @@ void FileOpsWorker::computeStats(const QString &root, const QStringList &files,
     qint64 totalBytes = 0;
     qint64 totalLines = 0;
     for (const QString &rel : files) {
-        if (m_wanted.load(std::memory_order_relaxed) != id) {
+        if (m_wantedStats.load(std::memory_order_relaxed) != id) {
             return;
         }
         const QString abs = QDir(root).absoluteFilePath(rel);
@@ -85,7 +85,7 @@ void FileOpsWorker::exportBundle(const QString &root, const QStringList &files,
 {
     CodeTreeExporter::Result result;
     QString error;
-    if (m_wanted.load(std::memory_order_relaxed) != id) {
+    if (m_wantedOps.load(std::memory_order_relaxed) != id) {
         return;
     }
     if (outputPath.isEmpty()) {
@@ -94,7 +94,7 @@ void FileOpsWorker::exportBundle(const QString &root, const QStringList &files,
                                               &result, &error)) {
         // keep the error from writeToFile
     }
-    if (m_wanted.load(std::memory_order_relaxed) != id) {
+    if (m_wantedOps.load(std::memory_order_relaxed) != id) {
         return;
     }
     Q_UNUSED(toClipboard)
@@ -107,7 +107,7 @@ void FileOpsWorker::filterSelection(const QString &root,
     const IgnoreRules ignores = IgnoreRules::fromRoot(root);
     QStringList loaded;
     for (const QString &raw : candidates) {
-        if (m_wanted.load(std::memory_order_relaxed) != id) {
+        if (m_wantedOps.load(std::memory_order_relaxed) != id) {
             return;
         }
         const QString rel = QDir::cleanPath(QDir::fromNativeSeparators(raw.trimmed()));
@@ -121,7 +121,7 @@ void FileOpsWorker::filterSelection(const QString &root,
         }
         loaded.append(rel);
     }
-    loaded.sort(Qt::CaseInsensitive);
+    std::sort(loaded.begin(), loaded.end(), PathUtil::pathLess);
     loaded.erase(std::unique(loaded.begin(), loaded.end()), loaded.end());
     emit manifestLoaded(loaded, QString(), id);
 }

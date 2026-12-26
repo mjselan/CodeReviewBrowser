@@ -9,21 +9,29 @@
 
 #include <algorithm>
 
-namespace {
-
-bool pathLess(const QString &lhs, const QString &rhs)
-{
-    const int fold = QString::compare(lhs.toCaseFolded(), rhs.toCaseFolded());
-    return fold != 0 ? fold < 0 : lhs < rhs;
-}
-
-} // namespace
-
 void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
                             const QString &relativeDir, bool applyCheck,
                             bool checked, quint64 id)
 {
     IgnoreRules ignores = IgnoreRules::fromRoot(root);
+
+    // Load ancestor .gitignore files top-down so a subfolder scan honors rules
+    // from intermediate directories (e.g. src/.gitignore when scanning src/core).
+    // The root's own .gitignore is already loaded by IgnoreRules::fromRoot.
+    if (relativeDir != QStringLiteral(".")) {
+        const QStringList parts = relativeDir.split(u'/', Qt::SkipEmptyParts);
+        QString ancestorRel;
+        for (qsizetype i = 0; i + 1 < parts.size(); ++i) {
+            if (!ancestorRel.isEmpty()) {
+                ancestorRel += u'/';
+            }
+            ancestorRel += parts.at(i);
+            const QString ancestorAbs = QDir(root).absoluteFilePath(ancestorRel);
+            if (QFileInfo::exists(ancestorAbs + QStringLiteral("/.gitignore"))) {
+                ignores.loadGitignore(ancestorAbs, ancestorRel);
+            }
+        }
+    }
 
     // Pruned iterative traversal: excluded directories (build, node_modules,
     // .git, .gitignore rules) are never entered. Symlinked directories are
@@ -41,7 +49,9 @@ void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
                 || ignores.isIgnored(dir, true))) {
             continue;
         }
-        if (QFile(dir + QStringLiteral("/.gitignore")).exists()) {
+        // Avoid double-loading root/.gitignore when scanning root (rel == ".");
+        if (rel != QStringLiteral(".")
+            && QFileInfo::exists(dir + QStringLiteral("/.gitignore"))) {
             ignores.loadGitignore(dir, rel);
         }
         const QDir directory(dir);
@@ -89,6 +99,6 @@ void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
             emit progress((i + 1) * 100 / std::max(1, total));
         }
     }
-    std::sort(eligible.begin(), eligible.end(), pathLess);
+    std::sort(eligible.begin(), eligible.end(), PathUtil::pathLess);
     emit finished(absoluteDir, relativeDir, eligible, applyCheck, checked, false, id);
 }

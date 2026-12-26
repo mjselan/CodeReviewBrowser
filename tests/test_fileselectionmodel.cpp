@@ -1,11 +1,18 @@
 #include "core/fileselectionmodel.h"
+#include "core/codetreeexporter.h"
+#include "core/fileopsworker.h"
+#include "core/folderscanworker.h"
+#include "core/pathutil.h"
 
 #include <QDir>
 #include <QFile>
+#include <QMetaObject>
 #include <QObject>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <algorithm>
 #include <memory>
 
 class TestFileSelectionModel : public QObject {
@@ -196,6 +203,121 @@ private slots:
         }
         m_model.setFileChecked(QStringLiteral("escape.txt"), true);
         QVERIFY(!m_model.isFileChecked(QStringLiteral("escape.txt")));
+    }
+
+    void requestStatsDoesNotCancelExport()
+    {
+        m_model.setFolderChecked(QStringLiteral("src"), true);
+        QTRY_COMPARE(m_model.selectedFiles().size(), 2);
+
+        const QString exportPath = m_dir->filePath(QStringLiteral("codetree.txt"));
+        bool exportReady = false;
+        QString exportError;
+        QObject::connect(&m_model, &FileSelectionModel::exportReady,
+                         [&](const CodeTreeExporter::Result &, bool,
+                             const QString &error) {
+                             exportReady = true;
+                             exportError = error;
+                         });
+        m_model.requestExport(exportPath, false);
+
+        // Requesting stats immediately must use a separate channel and not
+        // cancel the in-flight export.
+        m_model.requestStats();
+
+        QTRY_VERIFY(exportReady);
+        QVERIFY(exportError.isEmpty());
+        QFile file(exportPath);
+        QVERIFY(file.exists());
+    }
+
+    void selectedFilesAreSortedByPathLess()
+    {
+        m_model.setFileChecked(QStringLiteral("src/b.cpp"), true);
+        m_model.setFileChecked(QStringLiteral("a.txt"), true);
+        m_model.setFileChecked(QStringLiteral("src/c.h"), true);
+        const QStringList selected = m_model.selectedFiles();
+        QVERIFY(std::is_sorted(selected.begin(), selected.end(),
+                               PathUtil::pathLess));
+        QCOMPARE(selected,
+                 (QStringList{QStringLiteral("a.txt"),
+                              QStringLiteral("src/b.cpp"),
+                              QStringLiteral("src/c.h")}));
+    }
+
+    void filterSelectionSortedByPathLess()
+    {
+        write(QStringLiteral("a.txt"), "a\n");
+        write(QStringLiteral("src/b.cpp"), "b\n");
+        write(QStringLiteral("src/c.h"), "c\n");
+
+        FileOpsWorker worker;
+        QSignalSpy spy(&worker, &FileOpsWorker::manifestLoaded);
+        worker.setWantedOps(1);
+        QMetaObject::invokeMethod(
+            &worker, "filterSelection",
+            Q_ARG(QString, m_dir->path()),
+            Q_ARG(QStringList,
+                  (QStringList{QStringLiteral("src/c.h"),
+                               QStringLiteral("a.txt"),
+                               QStringLiteral("src/b.cpp")})),
+            Q_ARG(quint64, 1));
+        QTRY_COMPARE(spy.count(), 1);
+        const QStringList loaded = spy.takeFirst().at(0).toStringList();
+        QVERIFY(std::is_sorted(loaded.begin(), loaded.end(),
+                               PathUtil::pathLess));
+        QCOMPARE(loaded,
+                 (QStringList{QStringLiteral("a.txt"),
+                              QStringLiteral("src/b.cpp"),
+                              QStringLiteral("src/c.h")}));
+    }
+
+    void nestedScanHonorsAncestorGitignore()
+    {
+        QVERIFY(QDir().mkpath(m_dir->filePath(QStringLiteral("a/b"))));
+        write(QStringLiteral("a/.gitignore"), "ignored.txt\n");
+        write(QStringLiteral("a/kept.txt"), "keep\n");
+        write(QStringLiteral("a/b/ignored.txt"), "skip\n");
+        write(QStringLiteral("a/b/kept2.txt"), "keep2\n");
+
+        FolderScanWorker worker;
+        QSignalSpy spy(&worker, &FolderScanWorker::finished);
+        worker.setWanted(42);
+        QMetaObject::invokeMethod(
+            &worker, "scan",
+            Q_ARG(QString, m_dir->path()),
+            Q_ARG(QString, m_dir->filePath(QStringLiteral("a/b"))),
+            Q_ARG(QString, QStringLiteral("a/b")),
+            Q_ARG(bool, false), Q_ARG(bool, false),
+            Q_ARG(quint64, 42));
+        QTRY_COMPARE(spy.count(), 1);
+        const QStringList files = spy.takeFirst().at(2).toStringList();
+        QVERIFY(files.contains(QStringLiteral("a/b/kept2.txt")));
+        QVERIFY(!files.contains(QStringLiteral("a/b/ignored.txt")));
+        QVERIFY(!files.contains(QStringLiteral("a/kept.txt")));
+    }
+
+    void scanRootDoesNotDoubleLoadGitignore()
+    {
+        write(QStringLiteral(".gitignore"), "*.tmp\n");
+        write(QStringLiteral("keep.txt"), "keep\n");
+        write(QStringLiteral("junk.tmp"), "skip\n");
+
+        FolderScanWorker worker;
+        QSignalSpy spy(&worker, &FolderScanWorker::finished);
+        worker.setWanted(7);
+        QMetaObject::invokeMethod(
+            &worker, "scan",
+            Q_ARG(QString, m_dir->path()),
+            Q_ARG(QString, m_dir->path()),
+            Q_ARG(QString, QStringLiteral(".")),
+            Q_ARG(bool, false), Q_ARG(bool, false),
+            Q_ARG(quint64, 7));
+        QTRY_COMPARE(spy.count(), 1);
+        const QStringList files = spy.takeFirst().at(2).toStringList();
+        QVERIFY(files.contains(QStringLiteral(".gitignore")));
+        QVERIFY(files.contains(QStringLiteral("keep.txt")));
+        QVERIFY(!files.contains(QStringLiteral("junk.tmp")));
     }
 
 private:

@@ -81,10 +81,7 @@ QStringList sortedUnique(const QStringList &files)
             result.append(clean);
         }
     }
-    std::sort(result.begin(), result.end(), [](const QString &lhs, const QString &rhs) {
-        const int fold = QString::compare(lhs.toCaseFolded(), rhs.toCaseFolded());
-        return fold != 0 ? fold < 0 : lhs < rhs;
-    });
+    std::sort(result.begin(), result.end(), PathUtil::pathLess);
     result.erase(std::unique(result.begin(), result.end()), result.end());
     return result;
 }

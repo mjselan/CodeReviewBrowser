@@ -10,6 +10,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QVBoxLayout>
 
 namespace {
@@ -96,14 +97,41 @@ SelectionSummaryPane::SelectionSummaryPane(QWidget *parent)
 void SelectionSummaryPane::setSelectionModel(FileSelectionModel *selection)
 {
     m_selection = selection;
+    m_displayedFiles.clear();
 }
 
 void SelectionSummaryPane::setStats(const FileSelectionModel::Stats &stats)
 {
-    m_list->clear();
-    if (m_selection) {
-        m_list->addItems(m_selection->selectedFiles());
+    const QStringList files = m_selection ? m_selection->selectedFiles()
+                                          : QStringList();
+    if (files == m_displayedFiles) {
+        m_totals->setText(QStringLiteral("%1 files | %2 bytes | %3 lines")
+                              .arg(stats.fileCount)
+                              .arg(stats.totalBytes)
+                              .arg(stats.totalLines));
+        return;
     }
+
+    // Preserve scroll position and the current selection across rebuilds.
+    const int scrollValue = m_list->verticalScrollBar()->value();
+    QSet<QString> selectedTexts;
+    for (const QListWidgetItem *item : m_list->selectedItems()) {
+        selectedTexts.insert(item->text());
+    }
+
+    m_list->blockSignals(true);
+    m_list->clear();
+    m_list->addItems(files);
+    for (int i = 0; i < m_list->count(); ++i) {
+        QListWidgetItem *item = m_list->item(i);
+        if (selectedTexts.contains(item->text())) {
+            item->setSelected(true);
+        }
+    }
+    m_list->blockSignals(false);
+    m_list->verticalScrollBar()->setValue(scrollValue);
+
+    m_displayedFiles = files;
     m_totals->setText(QStringLiteral("%1 files | %2 bytes | %3 lines")
                           .arg(stats.fileCount)
                           .arg(stats.totalBytes)

@@ -7,6 +7,8 @@
 class QFileSystemWatcher;
 class QTimer;
 
+class TestFileWatchService;
+
 class FileWatchService : public QObject {
     Q_OBJECT
 
@@ -25,6 +27,7 @@ signals:
     void fileChangedExternally(const QString &filePath);
 
 private:
+    friend class TestFileWatchService;
     void addDirectoryTree(const QString &dir, int &budget);
 
     QString m_root;

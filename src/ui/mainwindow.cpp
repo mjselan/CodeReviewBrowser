@@ -483,9 +483,16 @@ void MainWindow::navigateForward()
 
 void MainWindow::navigateUp()
 {
+    if (m_root.isEmpty()) {
+        return;
+    }
     QDir current(m_currentFolder.isEmpty() ? m_root : m_currentFolder);
     if (current.cdUp()) {
         const QString parent = current.canonicalPath();
+        // Never climb above the opened root.
+        if (!PathUtil::isWithinRoot(m_root, parent)) {
+            return;
+        }
         m_currentFolder = parent;
         m_listPane->setFolder(parent);
         m_pathEdit->setText(QDir::toNativeSeparators(parent));

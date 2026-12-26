@@ -2,10 +2,14 @@
 
 #include "core/fileselectionmodel.h"
 
+#include <QSet>
+#include <QStringList>
 #include <QWidget>
 
 class QLabel;
 class QListWidget;
+
+class TestSelectionSummaryPane;
 
 class SelectionSummaryPane : public QWidget {
     Q_OBJECT
@@ -23,7 +27,9 @@ signals:
     void loadRequested();
 
 private:
+    friend class TestSelectionSummaryPane;
     FileSelectionModel *m_selection = nullptr;
     QListWidget *m_list = nullptr;
     QLabel *m_totals = nullptr;
+    QStringList m_displayedFiles;
 };

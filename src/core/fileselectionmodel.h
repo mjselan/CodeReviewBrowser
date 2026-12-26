@@ -108,6 +108,8 @@ private:
 
     QThread *m_opsThread = nullptr;
     FileOpsWorker *m_opsWorker = nullptr;
+    quint64 m_lastStatsId = 0;
+    quint64 m_activeStatsId = 0;
     quint64 m_lastOpsId = 0;
     quint64 m_activeOpsId = 0;
     quint64 m_activeFilterId = 0;

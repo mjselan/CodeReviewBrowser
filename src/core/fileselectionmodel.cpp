@@ -18,21 +18,6 @@
 
 #include <algorithm>
 
-namespace {
-
-QString sortKey(const QString &path)
-{
-    return path.toCaseFolded();
-}
-
-bool pathLess(const QString &lhs, const QString &rhs)
-{
-    const int fold = QString::compare(sortKey(lhs), sortKey(rhs));
-    return fold != 0 ? fold < 0 : lhs < rhs;
-}
-
-} // namespace
-
 FileSelectionModel::FileSelectionModel(QObject *parent)
     : QObject(parent),
       m_scanThread(new QThread(this)),
@@ -66,8 +51,10 @@ FileSelectionModel::~FileSelectionModel()
 {
     cancelPendingScan();
     if (m_opsWorker) {
-        m_opsWorker->setWanted(0);
+        m_opsWorker->setWantedStats(0);
+        m_opsWorker->setWantedOps(0);
     }
+    m_activeStatsId = 0;
     m_scanThread->quit();
     m_scanThread->wait();
     m_opsThread->quit();
@@ -84,7 +71,8 @@ void FileSelectionModel::setRoot(const QString &root)
     }
     cancelPendingScan();
     if (m_opsWorker) {
-        m_opsWorker->setWanted(0);
+        m_opsWorker->setWantedStats(0);
+        m_opsWorker->setWantedOps(0);
     }
     m_root = canonical;
     m_selected.clear();
@@ -92,6 +80,7 @@ void FileSelectionModel::setRoot(const QString &root)
     m_eligibleCache.clear();
     m_stateCache.clear();
     m_restoring = false;
+    m_activeStatsId = 0;
     m_activeOpsId = 0;
     m_activeFilterId = 0;
     restorePersisted(); // reads QSettings only; file filtering runs on worker
@@ -149,7 +138,7 @@ void FileSelectionModel::setFileChecked(const QString &relativePath, bool checke
             return;
         }
     }
-    auto it = std::lower_bound(m_selected.begin(), m_selected.end(), rel, pathLess);
+    auto it = std::lower_bound(m_selected.begin(), m_selected.end(), rel, PathUtil::pathLess);
     bool modified = false;
     if (checked) {
         if (it == m_selected.end() || *it != rel) {
@@ -170,7 +159,7 @@ void FileSelectionModel::setFileChecked(const QString &relativePath, bool checke
 bool FileSelectionModel::isFileChecked(const QString &relativePath) const
 {
     const QString rel = normalizeRelative(relativePath);
-    return std::binary_search(m_selected.begin(), m_selected.end(), rel, pathLess);
+    return std::binary_search(m_selected.begin(), m_selected.end(), rel, PathUtil::pathLess);
 }
 
 Qt::CheckState FileSelectionModel::stateForFiles(const QStringList &eligible) const
@@ -180,7 +169,7 @@ Qt::CheckState FileSelectionModel::stateForFiles(const QStringList &eligible) co
     }
     int checked = 0;
     for (const QString &rel : eligible) {
-        if (std::binary_search(m_selected.begin(), m_selected.end(), rel, pathLess)) {
+        if (std::binary_search(m_selected.begin(), m_selected.end(), rel, PathUtil::pathLess)) {
             ++checked;
         }
     }
@@ -336,19 +325,19 @@ void FileSelectionModel::onScanFinished(const QString &absoluteDir,
         if (checked) {
             for (const QString &rel : files) {
                 auto it = std::lower_bound(m_selected.begin(), m_selected.end(),
-                                           rel, pathLess);
+                                           rel, PathUtil::pathLess);
                 if (it == m_selected.end() || *it != rel) {
                     m_selected.insert(it, rel);
                 }
             }
         } else {
             QStringList remove = files;
-            std::sort(remove.begin(), remove.end(), pathLess);
+            std::sort(remove.begin(), remove.end(), PathUtil::pathLess);
             QStringList kept;
             kept.reserve(m_selected.size());
             std::set_difference(m_selected.begin(), m_selected.end(),
                                 remove.begin(), remove.end(),
-                                std::back_inserter(kept), pathLess);
+                                std::back_inserter(kept), PathUtil::pathLess);
             m_selected = kept;
         }
         persist();
@@ -374,19 +363,19 @@ void FileSelectionModel::setFolderChecked(const QString &relativeDir, bool check
         if (checked) {
             for (const QString &file : files) {
                 auto it = std::lower_bound(m_selected.begin(), m_selected.end(),
-                                           file, pathLess);
+                                           file, PathUtil::pathLess);
                 if (it == m_selected.end() || *it != file) {
                     m_selected.insert(it, file);
                 }
             }
         } else {
             QStringList remove = files;
-            std::sort(remove.begin(), remove.end(), pathLess);
+            std::sort(remove.begin(), remove.end(), PathUtil::pathLess);
             QStringList kept;
             kept.reserve(m_selected.size());
             std::set_difference(m_selected.begin(), m_selected.end(),
                                 remove.begin(), remove.end(),
-                                std::back_inserter(kept), pathLess);
+                                std::back_inserter(kept), PathUtil::pathLess);
             m_selected = kept;
         }
         m_stateCache.insert(rel, stateForFiles(files));
@@ -440,12 +429,12 @@ void FileSelectionModel::requestStats()
     if (!m_opsWorker || m_restoring) {
         return;
     }
-    m_activeOpsId = ++m_lastOpsId;
-    m_opsWorker->setWanted(m_activeOpsId);
+    m_activeStatsId = ++m_lastStatsId;
+    m_opsWorker->setWantedStats(m_activeStatsId);
     QMetaObject::invokeMethod(m_opsWorker, "computeStats", Qt::QueuedConnection,
                               Q_ARG(QString, m_root),
                               Q_ARG(QStringList, m_selected),
-                              Q_ARG(quint64, m_activeOpsId));
+                              Q_ARG(quint64, m_activeStatsId));
 }
 
 void FileSelectionModel::requestExport(const QString &outputPath,
@@ -460,7 +449,7 @@ void FileSelectionModel::requestExport(const QString &outputPath,
         m_activeFilterId = 0;
     }
     m_activeOpsId = ++m_lastOpsId;
-    m_opsWorker->setWanted(m_activeOpsId);
+    m_opsWorker->setWantedOps(m_activeOpsId);
     QMetaObject::invokeMethod(m_opsWorker, "exportBundle", Qt::QueuedConnection,
                               Q_ARG(QString, m_root),
                               Q_ARG(QStringList, m_selected),
@@ -480,7 +469,7 @@ void FileSelectionModel::requestLoadManifest(const QString &filePath)
         m_activeFilterId = 0;
     }
     m_activeOpsId = ++m_lastOpsId;
-    m_opsWorker->setWanted(m_activeOpsId);
+    m_opsWorker->setWantedOps(m_activeOpsId);
     QMetaObject::invokeMethod(m_opsWorker, "loadManifest", Qt::QueuedConnection,
                               Q_ARG(QString, m_root),
                               Q_ARG(QString, filePath),
@@ -490,7 +479,7 @@ void FileSelectionModel::requestLoadManifest(const QString &filePath)
 void FileSelectionModel::onStatsComputed(int fileCount, qint64 totalBytes,
                                          qint64 totalLines, quint64 id)
 {
-    if (id != m_activeOpsId) {
+    if (id != m_activeStatsId) {
         return;
     }
     m_cachedStats = {fileCount, totalBytes, totalLines};
@@ -588,7 +577,7 @@ void FileSelectionModel::restorePersisted()
     }
     m_restoring = true;
     m_activeFilterId = ++m_lastOpsId;
-    m_opsWorker->setWanted(m_activeFilterId);
+    m_opsWorker->setWantedOps(m_activeFilterId);
     QMetaObject::invokeMethod(m_opsWorker, "filterSelection", Qt::QueuedConnection,
                               Q_ARG(QString, m_root),
                               Q_ARG(QStringList, candidates),

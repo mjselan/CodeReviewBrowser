@@ -88,6 +88,16 @@ void FileWatchService::addDirectoryTree(const QString &dir, int &budget)
 
 void FileWatchService::setRoot(const QString &root)
 {
+    // Stop any pending debounced notifications for the previous root so stale
+    // fileChangedExternally signals cannot fire for the old repo.
+    m_dirDebounce->stop();
+    m_fileDebounce->stop();
+    m_pendingFiles.clear();
+    m_suppressed.clear();
+    const QStringList files = m_watcher->files();
+    if (!files.isEmpty()) {
+        m_watcher->removePaths(files);
+    }
     if (!m_watchedDirs.isEmpty()) {
         m_watcher->removePaths(m_watchedDirs.values());
         m_watchedDirs.clear();

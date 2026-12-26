@@ -231,7 +231,12 @@ if(BUILD_TESTING)
         tests/test_fileselectionmodel.cpp
         tests/test_codetreeexporter.cpp
         tests/test_selectionproxy.cpp
-        tests/test_codehighlighter.cpp)
+        tests/test_codehighlighter.cpp
+        tests/test_markdownpreview.cpp
+        tests/test_pathutil.cpp
+        tests/test_filewatchservice.cpp
+        tests/test_selectionsummarypane.cpp
+        tests/test_mainwindow.cpp)
     target_link_libraries(test_core PRIVATE codereviewbrowser_core Qt6::Test)
     add_test(NAME test_core COMMAND test_core)
     # The suite instantiates widgets; force a headless platform so it also
@@ -489,10 +494,7 @@ QStringList sortedUnique(const QStringList &files)
             result.append(clean);
         }
     }
-    std::sort(result.begin(), result.end(), [](const QString &lhs, const QString &rhs) {
-        const int fold = QString::compare(lhs.toCaseFolded(), rhs.toCaseFolded());
-        return fold != 0 ? fold < 0 : lhs < rhs;
-    });
+    std::sort(result.begin(), result.end(), PathUtil::pathLess);
     result.erase(std::unique(result.begin(), result.end()), result.end());
     return result;
 }
@@ -780,7 +782,7 @@ void FileOpsWorker::computeStats(const QString &root, const QStringList &files,
     qint64 totalBytes = 0;
     qint64 totalLines = 0;
     for (const QString &rel : files) {
-        if (m_wanted.load(std::memory_order_relaxed) != id) {
+        if (m_wantedStats.load(std::memory_order_relaxed) != id) {
             return;
         }
         const QString abs = QDir(root).absoluteFilePath(rel);
@@ -806,7 +808,7 @@ void FileOpsWorker::exportBundle(const QString &root, const QStringList &files,
 {
     CodeTreeExporter::Result result;
     QString error;
-    if (m_wanted.load(std::memory_order_relaxed) != id) {
+    if (m_wantedOps.load(std::memory_order_relaxed) != id) {
         return;
     }
     if (outputPath.isEmpty()) {
@@ -815,7 +817,7 @@ void FileOpsWorker::exportBundle(const QString &root, const QStringList &files,
                                               &result, &error)) {
         // keep the error from writeToFile
     }
-    if (m_wanted.load(std::memory_order_relaxed) != id) {
+    if (m_wantedOps.load(std::memory_order_relaxed) != id) {
         return;
     }
     Q_UNUSED(toClipboard)
@@ -828,7 +830,7 @@ void FileOpsWorker::filterSelection(const QString &root,
     const IgnoreRules ignores = IgnoreRules::fromRoot(root);
     QStringList loaded;
     for (const QString &raw : candidates) {
-        if (m_wanted.load(std::memory_order_relaxed) != id) {
+        if (m_wantedOps.load(std::memory_order_relaxed) != id) {
             return;
         }
         const QString rel = QDir::cleanPath(QDir::fromNativeSeparators(raw.trimmed()));
@@ -842,7 +844,7 @@ void FileOpsWorker::filterSelection(const QString &root,
         }
         loaded.append(rel);
     }
-    loaded.sort(Qt::CaseInsensitive);
+    std::sort(loaded.begin(), loaded.end(), PathUtil::pathLess);
     loaded.erase(std::unique(loaded.begin(), loaded.end()), loaded.end());
     emit manifestLoaded(loaded, QString(), id);
 }
@@ -894,8 +896,11 @@ class FileOpsWorker : public QObject {
 public:
     explicit FileOpsWorker(QObject *parent = nullptr) : QObject(parent) {}
 
-    // Called from the UI thread; 0 cancels all in-flight work.
-    void setWanted(quint64 id) { m_wanted.store(id, std::memory_order_relaxed); }
+    // Called from the UI thread; 0 cancels all in-flight work. Stats and
+    // export/manifest/filter operations run on independent channels so
+    // requesting stats never cancels an in-flight export or manifest load.
+    void setWantedStats(quint64 id) { m_wantedStats.store(id, std::memory_order_relaxed); }
+    void setWantedOps(quint64 id) { m_wantedOps.store(id, std::memory_order_relaxed); }
 
 public slots:
     void clearStatCache() { m_statCache.clear(); }
@@ -922,7 +927,8 @@ private:
     };
     int countLines(const QString &path);
 
-    std::atomic<quint64> m_wanted{0};
+    std::atomic<quint64> m_wantedStats{0};
+    std::atomic<quint64> m_wantedOps{0};
     QHash<QString, CachedStat> m_statCache;
 };
 ```
@@ -949,21 +955,6 @@ private:
 #include <QThread>
 
 #include <algorithm>
-
-namespace {
-
-QString sortKey(const QString &path)
-{
-    return path.toCaseFolded();
-}
-
-bool pathLess(const QString &lhs, const QString &rhs)
-{
-    const int fold = QString::compare(sortKey(lhs), sortKey(rhs));
-    return fold != 0 ? fold < 0 : lhs < rhs;
-}
-
-} // namespace
 
 FileSelectionModel::FileSelectionModel(QObject *parent)
     : QObject(parent),
@@ -998,8 +989,10 @@ FileSelectionModel::~FileSelectionModel()
 {
     cancelPendingScan();
     if (m_opsWorker) {
-        m_opsWorker->setWanted(0);
+        m_opsWorker->setWantedStats(0);
+        m_opsWorker->setWantedOps(0);
     }
+    m_activeStatsId = 0;
     m_scanThread->quit();
     m_scanThread->wait();
     m_opsThread->quit();
@@ -1016,7 +1009,8 @@ void FileSelectionModel::setRoot(const QString &root)
     }
     cancelPendingScan();
     if (m_opsWorker) {
-        m_opsWorker->setWanted(0);
+        m_opsWorker->setWantedStats(0);
+        m_opsWorker->setWantedOps(0);
     }
     m_root = canonical;
     m_selected.clear();
@@ -1024,6 +1018,7 @@ void FileSelectionModel::setRoot(const QString &root)
     m_eligibleCache.clear();
     m_stateCache.clear();
     m_restoring = false;
+    m_activeStatsId = 0;
     m_activeOpsId = 0;
     m_activeFilterId = 0;
     restorePersisted(); // reads QSettings only; file filtering runs on worker
@@ -1081,7 +1076,7 @@ void FileSelectionModel::setFileChecked(const QString &relativePath, bool checke
             return;
         }
     }
-    auto it = std::lower_bound(m_selected.begin(), m_selected.end(), rel, pathLess);
+    auto it = std::lower_bound(m_selected.begin(), m_selected.end(), rel, PathUtil::pathLess);
     bool modified = false;
     if (checked) {
         if (it == m_selected.end() || *it != rel) {
@@ -1102,7 +1097,7 @@ void FileSelectionModel::setFileChecked(const QString &relativePath, bool checke
 bool FileSelectionModel::isFileChecked(const QString &relativePath) const
 {
     const QString rel = normalizeRelative(relativePath);
-    return std::binary_search(m_selected.begin(), m_selected.end(), rel, pathLess);
+    return std::binary_search(m_selected.begin(), m_selected.end(), rel, PathUtil::pathLess);
 }
 
 Qt::CheckState FileSelectionModel::stateForFiles(const QStringList &eligible) const
@@ -1112,7 +1107,7 @@ Qt::CheckState FileSelectionModel::stateForFiles(const QStringList &eligible) co
     }
     int checked = 0;
     for (const QString &rel : eligible) {
-        if (std::binary_search(m_selected.begin(), m_selected.end(), rel, pathLess)) {
+        if (std::binary_search(m_selected.begin(), m_selected.end(), rel, PathUtil::pathLess)) {
             ++checked;
         }
     }
@@ -1268,19 +1263,19 @@ void FileSelectionModel::onScanFinished(const QString &absoluteDir,
         if (checked) {
             for (const QString &rel : files) {
                 auto it = std::lower_bound(m_selected.begin(), m_selected.end(),
-                                           rel, pathLess);
+                                           rel, PathUtil::pathLess);
                 if (it == m_selected.end() || *it != rel) {
                     m_selected.insert(it, rel);
                 }
             }
         } else {
             QStringList remove = files;
-            std::sort(remove.begin(), remove.end(), pathLess);
+            std::sort(remove.begin(), remove.end(), PathUtil::pathLess);
             QStringList kept;
             kept.reserve(m_selected.size());
             std::set_difference(m_selected.begin(), m_selected.end(),
                                 remove.begin(), remove.end(),
-                                std::back_inserter(kept), pathLess);
+                                std::back_inserter(kept), PathUtil::pathLess);
             m_selected = kept;
         }
         persist();
@@ -1306,19 +1301,19 @@ void FileSelectionModel::setFolderChecked(const QString &relativeDir, bool check
         if (checked) {
             for (const QString &file : files) {
                 auto it = std::lower_bound(m_selected.begin(), m_selected.end(),
-                                           file, pathLess);
+                                           file, PathUtil::pathLess);
                 if (it == m_selected.end() || *it != file) {
                     m_selected.insert(it, file);
                 }
             }
         } else {
             QStringList remove = files;
-            std::sort(remove.begin(), remove.end(), pathLess);
+            std::sort(remove.begin(), remove.end(), PathUtil::pathLess);
             QStringList kept;
             kept.reserve(m_selected.size());
             std::set_difference(m_selected.begin(), m_selected.end(),
                                 remove.begin(), remove.end(),
-                                std::back_inserter(kept), pathLess);
+                                std::back_inserter(kept), PathUtil::pathLess);
             m_selected = kept;
         }
         m_stateCache.insert(rel, stateForFiles(files));
@@ -1372,12 +1367,12 @@ void FileSelectionModel::requestStats()
     if (!m_opsWorker || m_restoring) {
         return;
     }
-    m_activeOpsId = ++m_lastOpsId;
-    m_opsWorker->setWanted(m_activeOpsId);
+    m_activeStatsId = ++m_lastStatsId;
+    m_opsWorker->setWantedStats(m_activeStatsId);
     QMetaObject::invokeMethod(m_opsWorker, "computeStats", Qt::QueuedConnection,
                               Q_ARG(QString, m_root),
                               Q_ARG(QStringList, m_selected),
-                              Q_ARG(quint64, m_activeOpsId));
+                              Q_ARG(quint64, m_activeStatsId));
 }
 
 void FileSelectionModel::requestExport(const QString &outputPath,
@@ -1392,7 +1387,7 @@ void FileSelectionModel::requestExport(const QString &outputPath,
         m_activeFilterId = 0;
     }
     m_activeOpsId = ++m_lastOpsId;
-    m_opsWorker->setWanted(m_activeOpsId);
+    m_opsWorker->setWantedOps(m_activeOpsId);
     QMetaObject::invokeMethod(m_opsWorker, "exportBundle", Qt::QueuedConnection,
                               Q_ARG(QString, m_root),
                               Q_ARG(QStringList, m_selected),
@@ -1412,7 +1407,7 @@ void FileSelectionModel::requestLoadManifest(const QString &filePath)
         m_activeFilterId = 0;
     }
     m_activeOpsId = ++m_lastOpsId;
-    m_opsWorker->setWanted(m_activeOpsId);
+    m_opsWorker->setWantedOps(m_activeOpsId);
     QMetaObject::invokeMethod(m_opsWorker, "loadManifest", Qt::QueuedConnection,
                               Q_ARG(QString, m_root),
                               Q_ARG(QString, filePath),
@@ -1422,7 +1417,7 @@ void FileSelectionModel::requestLoadManifest(const QString &filePath)
 void FileSelectionModel::onStatsComputed(int fileCount, qint64 totalBytes,
                                          qint64 totalLines, quint64 id)
 {
-    if (id != m_activeOpsId) {
+    if (id != m_activeStatsId) {
         return;
     }
     m_cachedStats = {fileCount, totalBytes, totalLines};
@@ -1520,7 +1515,7 @@ void FileSelectionModel::restorePersisted()
     }
     m_restoring = true;
     m_activeFilterId = ++m_lastOpsId;
-    m_opsWorker->setWanted(m_activeFilterId);
+    m_opsWorker->setWantedOps(m_activeFilterId);
     QMetaObject::invokeMethod(m_opsWorker, "filterSelection", Qt::QueuedConnection,
                               Q_ARG(QString, m_root),
                               Q_ARG(QStringList, candidates),
@@ -1671,6 +1666,8 @@ private:
 
     QThread *m_opsThread = nullptr;
     FileOpsWorker *m_opsWorker = nullptr;
+    quint64 m_lastStatsId = 0;
+    quint64 m_activeStatsId = 0;
     quint64 m_lastOpsId = 0;
     quint64 m_activeOpsId = 0;
     quint64 m_activeFilterId = 0;
@@ -1771,6 +1768,16 @@ void FileWatchService::addDirectoryTree(const QString &dir, int &budget)
 
 void FileWatchService::setRoot(const QString &root)
 {
+    // Stop any pending debounced notifications for the previous root so stale
+    // fileChangedExternally signals cannot fire for the old repo.
+    m_dirDebounce->stop();
+    m_fileDebounce->stop();
+    m_pendingFiles.clear();
+    m_suppressed.clear();
+    const QStringList files = m_watcher->files();
+    if (!files.isEmpty()) {
+        m_watcher->removePaths(files);
+    }
     if (!m_watchedDirs.isEmpty()) {
         m_watcher->removePaths(m_watchedDirs.values());
         m_watchedDirs.clear();
@@ -1814,6 +1821,8 @@ void FileWatchService::suppressPath(const QString &filePath)
 class QFileSystemWatcher;
 class QTimer;
 
+class TestFileWatchService;
+
 class FileWatchService : public QObject {
     Q_OBJECT
 
@@ -1832,6 +1841,7 @@ signals:
     void fileChangedExternally(const QString &filePath);
 
 private:
+    friend class TestFileWatchService;
     void addDirectoryTree(const QString &dir, int &budget);
 
     QString m_root;
@@ -1858,21 +1868,29 @@ private:
 
 #include <algorithm>
 
-namespace {
-
-bool pathLess(const QString &lhs, const QString &rhs)
-{
-    const int fold = QString::compare(lhs.toCaseFolded(), rhs.toCaseFolded());
-    return fold != 0 ? fold < 0 : lhs < rhs;
-}
-
-} // namespace
-
 void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
                             const QString &relativeDir, bool applyCheck,
                             bool checked, quint64 id)
 {
     IgnoreRules ignores = IgnoreRules::fromRoot(root);
+
+    // Load ancestor .gitignore files top-down so a subfolder scan honors rules
+    // from intermediate directories (e.g. src/.gitignore when scanning src/core).
+    // The root's own .gitignore is already loaded by IgnoreRules::fromRoot.
+    if (relativeDir != QStringLiteral(".")) {
+        const QStringList parts = relativeDir.split(u'/', Qt::SkipEmptyParts);
+        QString ancestorRel;
+        for (qsizetype i = 0; i + 1 < parts.size(); ++i) {
+            if (!ancestorRel.isEmpty()) {
+                ancestorRel += u'/';
+            }
+            ancestorRel += parts.at(i);
+            const QString ancestorAbs = QDir(root).absoluteFilePath(ancestorRel);
+            if (QFileInfo::exists(ancestorAbs + QStringLiteral("/.gitignore"))) {
+                ignores.loadGitignore(ancestorAbs, ancestorRel);
+            }
+        }
+    }
 
     // Pruned iterative traversal: excluded directories (build, node_modules,
     // .git, .gitignore rules) are never entered. Symlinked directories are
@@ -1890,7 +1908,9 @@ void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
                 || ignores.isIgnored(dir, true))) {
             continue;
         }
-        if (QFile(dir + QStringLiteral("/.gitignore")).exists()) {
+        // Avoid double-loading root/.gitignore when scanning root (rel == ".");
+        if (rel != QStringLiteral(".")
+            && QFileInfo::exists(dir + QStringLiteral("/.gitignore"))) {
             ignores.loadGitignore(dir, rel);
         }
         const QDir directory(dir);
@@ -1938,7 +1958,7 @@ void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
             emit progress((i + 1) * 100 / std::max(1, total));
         }
     }
-    std::sort(eligible.begin(), eligible.end(), pathLess);
+    std::sort(eligible.begin(), eligible.end(), PathUtil::pathLess);
     emit finished(absoluteDir, relativeDir, eligible, applyCheck, checked, false, id);
 }
 ```
@@ -2233,9 +2253,9 @@ bool isWithinRoot(const QString &root, const QString &candidatePath)
     }
     const QFileInfo rootInfo(root);
     const QFileInfo candidateInfo(candidatePath);
-    const QString canonicalRoot = rootInfo.isSymLink()
-                                      ? rootInfo.canonicalFilePath()
-                                      : QDir::cleanPath(rootInfo.absoluteFilePath());
+    // Always resolve symlinks anywhere in the path (ancestors included),
+    // so a symlinked /var or home dir cannot escape the root.
+    const QString canonicalRoot = rootInfo.canonicalFilePath();
     const QString canonicalCandidate = candidateInfo.canonicalFilePath();
     if (canonicalRoot.isEmpty() || canonicalCandidate.isEmpty()) {
         return false;
@@ -2246,13 +2266,22 @@ bool isWithinRoot(const QString &root, const QString &candidatePath)
 #else
         Qt::CaseSensitive;
 #endif
-    QString prefix = QDir::fromNativeSeparators(canonicalRoot);
-    if (!prefix.endsWith(u'/')) {
-        prefix += u'/';
-    }
+    const QString rootClean = QDir::fromNativeSeparators(canonicalRoot);
     const QString target = QDir::fromNativeSeparators(canonicalCandidate);
-    return target.compare(prefix, sensitivity) == 0
-           || target.startsWith(prefix, sensitivity);
+    // candidate == root is within the root.
+    if (target.compare(rootClean, sensitivity) == 0) {
+        return true;
+    }
+    // A trailing '/' on the prefix avoids sibling collisions (/proj vs /proj2).
+    const QString prefix =
+        rootClean.endsWith(u'/') ? rootClean : rootClean + u'/';
+    return target.startsWith(prefix, sensitivity);
+}
+
+bool pathLess(const QString &lhs, const QString &rhs)
+{
+    const int fold = QString::compare(lhs.toCaseFolded(), rhs.toCaseFolded());
+    return fold != 0 ? fold < 0 : lhs < rhs;
 }
 
 } // namespace PathUtil
@@ -2273,6 +2302,10 @@ bool isSafeRelative(const QString &relativePath);
 
 // Compares canonical paths so symlinks inside the root cannot escape it.
 bool isWithinRoot(const QString &root, const QString &candidatePath);
+
+// Case-folding-aware strict weak ordering with an exact-string tiebreak, used
+// everywhere selection lists are sorted or binary-searched.
+bool pathLess(const QString &lhs, const QString &rhs);
 
 } // namespace PathUtil
 ```
@@ -4329,6 +4362,15 @@ MainWindow::MainWindow(QWidget *parent)
     navBar->addAction(m_readOnlyAction);
     connect(m_readOnlyAction, &QAction::toggled, this, &MainWindow::setReadOnly);
 
+    m_previewAction = new QAction(QStringLiteral("Preview"), this);
+    m_previewAction->setCheckable(true);
+    m_previewAction->setToolTip(
+        QStringLiteral("Toggle rendered Markdown preview"));
+    navBar->addAction(m_previewAction);
+    connect(m_previewAction, &QAction::toggled, this, [this](bool enabled) {
+        m_editorPane->setMarkdownPreviewEnabled(enabled);
+    });
+
     m_pathEdit = new QLineEdit(navBar);
     m_pathEdit->setPlaceholderText(QStringLiteral("Folder path..."));
     m_pathEdit->setClearButtonEnabled(true);
@@ -4398,6 +4440,17 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_editorPane, &TextEditorPane::zoomDeltaRequested, this,
             [this](int steps) {
                 setZoomPercent(m_editorPane->zoomPercent() + steps * 10);
+            });
+    connect(m_editorPane, &TextEditorPane::localLinkRequested, this,
+            &MainWindow::openFile);
+    connect(m_editorPane, &TextEditorPane::markdownStateChanged, this,
+            [this]() {
+                const bool markdown = m_editorPane->isCurrentFileMarkdown();
+                m_previewAction->setEnabled(markdown);
+                if (!markdown && m_previewAction->isChecked()) {
+                    m_previewAction->setChecked(false);
+                }
+                updateStatus();
             });
     connect(m_watcher, &FileWatchService::directoriesChanged, this, [this]() {
         m_selection->invalidateCache();
@@ -4496,6 +4549,7 @@ void MainWindow::buildMenus()
                         this, [this]() { setZoomPercent(100); });
     viewMenu->addSeparator();
     viewMenu->addAction(m_readOnlyAction);
+    viewMenu->addAction(m_previewAction);
     viewMenu->addAction(m_summaryDock->toggleViewAction());
 
     auto *themeMenu = viewMenu->addMenu(QStringLiteral("&Theme"));
@@ -4694,9 +4748,16 @@ void MainWindow::navigateForward()
 
 void MainWindow::navigateUp()
 {
+    if (m_root.isEmpty()) {
+        return;
+    }
     QDir current(m_currentFolder.isEmpty() ? m_root : m_currentFolder);
     if (current.cdUp()) {
         const QString parent = current.canonicalPath();
+        // Never climb above the opened root.
+        if (!PathUtil::isWithinRoot(m_root, parent)) {
+            return;
+        }
         m_currentFolder = parent;
         m_listPane->setFolder(parent);
         m_pathEdit->setText(QDir::toNativeSeparators(parent));
@@ -4863,6 +4924,9 @@ void MainWindow::updateStatus()
     const auto stats = m_selectionStats;
     const QString parts[] = {
         m_editorPane->isReadOnly() ? QStringLiteral("RO") : QString(),
+        m_editorPane->isShowingMarkdownPreview()
+            ? QStringLiteral("MD Preview")
+            : QString(),
         QStringLiteral("Ln %1, Col %2")
             .arg(m_editorPane->cursorLine())
             .arg(m_editorPane->cursorColumn()),
@@ -4899,6 +4963,11 @@ void MainWindow::readSettings()
     setZoomPercent(settings.value(QStringLiteral("zoom"), 100).toInt());
     setReadOnly(settings.value(QStringLiteral("readOnly"), true).toBool());
     m_readOnlyAction->setChecked(m_editorPane->isReadOnly());
+    const bool previewDefault = true;
+    const bool previewEnabled =
+        settings.value(QStringLiteral("markdownPreview"), previewDefault).toBool();
+    m_editorPane->setMarkdownPreviewEnabled(previewEnabled);
+    m_previewAction->setChecked(m_editorPane->isMarkdownPreviewEnabled());
     m_recentFolders = settings.value(QStringLiteral("recentFolders")).toStringList();
     populateRecentMenu();
     const QString lastRoot = settings.value(QStringLiteral("lastRoot")).toString();
@@ -4918,6 +4987,8 @@ void MainWindow::writeSettings()
     settings.setValue(QStringLiteral("theme"), static_cast<int>(m_theme->mode()));
     settings.setValue(QStringLiteral("zoom"), m_editorPane->zoomPercent());
     settings.setValue(QStringLiteral("readOnly"), m_editorPane->isReadOnly());
+    settings.setValue(
+        QStringLiteral("markdownPreview"), m_editorPane->isMarkdownPreviewEnabled());
     settings.setValue(QStringLiteral("recentFolders"), m_recentFolders);
     settings.setValue(QStringLiteral("lastRoot"), m_root);
 }
@@ -4978,6 +5049,8 @@ class QMenu;
 class QProgressDialog;
 class QSplitter;
 
+class TestMainWindow;
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -5014,6 +5087,7 @@ private slots:
     void setReadOnly(bool readOnly);
 
 private:
+    friend class TestMainWindow;
     bool applyRoot(const QString &path, bool pushHistory = true);
     bool saveCurrentFile(QString *error = nullptr);
     void populateRecentMenu();
@@ -5040,6 +5114,7 @@ private:
     QAction *m_forwardAction = nullptr;
     QAction *m_saveAction = nullptr;
     QAction *m_readOnlyAction = nullptr;
+    QAction *m_previewAction = nullptr;
     QMenu *m_recentMenu = nullptr;
     QProgressDialog *m_scanProgress = nullptr;
 
@@ -5326,6 +5401,7 @@ private:
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QVBoxLayout>
 
 namespace {
@@ -5412,14 +5488,41 @@ SelectionSummaryPane::SelectionSummaryPane(QWidget *parent)
 void SelectionSummaryPane::setSelectionModel(FileSelectionModel *selection)
 {
     m_selection = selection;
+    m_displayedFiles.clear();
 }
 
 void SelectionSummaryPane::setStats(const FileSelectionModel::Stats &stats)
 {
-    m_list->clear();
-    if (m_selection) {
-        m_list->addItems(m_selection->selectedFiles());
+    const QStringList files = m_selection ? m_selection->selectedFiles()
+                                          : QStringList();
+    if (files == m_displayedFiles) {
+        m_totals->setText(QStringLiteral("%1 files | %2 bytes | %3 lines")
+                              .arg(stats.fileCount)
+                              .arg(stats.totalBytes)
+                              .arg(stats.totalLines));
+        return;
     }
+
+    // Preserve scroll position and the current selection across rebuilds.
+    const int scrollValue = m_list->verticalScrollBar()->value();
+    QSet<QString> selectedTexts;
+    for (const QListWidgetItem *item : m_list->selectedItems()) {
+        selectedTexts.insert(item->text());
+    }
+
+    m_list->blockSignals(true);
+    m_list->clear();
+    m_list->addItems(files);
+    for (int i = 0; i < m_list->count(); ++i) {
+        QListWidgetItem *item = m_list->item(i);
+        if (selectedTexts.contains(item->text())) {
+            item->setSelected(true);
+        }
+    }
+    m_list->blockSignals(false);
+    m_list->verticalScrollBar()->setValue(scrollValue);
+
+    m_displayedFiles = files;
     m_totals->setText(QStringLiteral("%1 files | %2 bytes | %3 lines")
                           .arg(stats.fileCount)
                           .arg(stats.totalBytes)
@@ -5436,10 +5539,14 @@ void SelectionSummaryPane::setStats(const FileSelectionModel::Stats &stats)
 
 #include "core/fileselectionmodel.h"
 
+#include <QSet>
+#include <QStringList>
 #include <QWidget>
 
 class QLabel;
 class QListWidget;
+
+class TestSelectionSummaryPane;
 
 class SelectionSummaryPane : public QWidget {
     Q_OBJECT
@@ -5457,9 +5564,11 @@ signals:
     void loadRequested();
 
 private:
+    friend class TestSelectionSummaryPane;
     FileSelectionModel *m_selection = nullptr;
     QListWidget *m_list = nullptr;
     QLabel *m_totals = nullptr;
+    QStringList m_displayedFiles;
 };
 ```
 
@@ -5472,8 +5581,10 @@ private:
 #include "ui/codehighlighter.h"
 
 #include <QDragEnterEvent>
-#include <QEvent>
+#include <QDesktopServices>
 #include <QDropEvent>
+#include <QDir>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QLabel>
@@ -5485,7 +5596,9 @@ private:
 #include <QResizeEvent>
 #include <QStackedWidget>
 #include <QTextBlock>
+#include <QTextBrowser>
 #include <QTextDocument>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -5647,10 +5760,46 @@ void LineNumberArea::paintEvent(QPaintEvent *event)
 
 } // namespace
 
+MarkdownPreviewBrowser::MarkdownPreviewBrowser(QWidget *parent)
+    : QTextBrowser(parent)
+{
+    setOpenLinks(false);
+    setOpenExternalLinks(false);
+}
+
+void MarkdownPreviewBrowser::dragEnterEvent(QDragEnterEvent *event)
+{
+    if (event->mimeData()->hasUrls()) {
+        event->ignore(); // let MainWindow handle file/folder drops
+        return;
+    }
+    QTextBrowser::dragEnterEvent(event);
+}
+
+void MarkdownPreviewBrowser::dropEvent(QDropEvent *event)
+{
+    if (event->mimeData()->hasUrls()) {
+        event->ignore();
+        return;
+    }
+    QTextBrowser::dropEvent(event);
+}
+
+void MarkdownPreviewBrowser::wheelEvent(QWheelEvent *event)
+{
+    if (event->modifiers() & Qt::ControlModifier) {
+        emit zoomDeltaRequested(event->angleDelta().y() > 0 ? 1 : -1);
+        event->accept();
+        return;
+    }
+    QTextBrowser::wheelEvent(event);
+}
+
 TextEditorPane::TextEditorPane(QWidget *parent)
     : QWidget(parent),
       m_stack(new QStackedWidget(this)),
       m_editor(new CodeEditor(this)),
+      m_markdownPreview(new MarkdownPreviewBrowser(this)),
       m_placeholder(new QLabel(this))
 {
     QFont font(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -5665,6 +5814,7 @@ TextEditorPane::TextEditorPane(QWidget *parent)
     m_placeholder->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     m_stack->addWidget(m_editor);
+    m_stack->addWidget(m_markdownPreview);
     m_stack->addWidget(m_placeholder);
     m_stack->setCurrentWidget(m_placeholder);
 
@@ -5680,6 +5830,10 @@ TextEditorPane::TextEditorPane(QWidget *parent)
             this, &TextEditorPane::zoomDeltaRequested);
     connect(static_cast<CodeEditor *>(m_editor), &CodeEditor::darkModeChanged,
             m_highlighter, &CodeHighlighter::setDarkMode);
+    connect(m_markdownPreview, &MarkdownPreviewBrowser::zoomDeltaRequested,
+            this, &TextEditorPane::zoomDeltaRequested);
+    connect(m_markdownPreview, &QTextBrowser::anchorClicked, this,
+            &TextEditorPane::onMarkdownAnchorClicked);
     connect(m_editor, &QPlainTextEdit::modificationChanged, this, [this](bool dirty) {
         emit dirtyChanged(dirty);
         emit statusChanged();
@@ -5699,6 +5853,7 @@ bool TextEditorPane::loadFile(const QString &filePath, QString *error)
     m_encoding = doc.encoding;
     m_lineEnding = doc.lineEnding;
     m_previewAvailable = false;
+    m_markdownFile = false;
 
     if (doc.error.isEmpty() && !doc.binary && !doc.tooLarge) {
         // Configure the highlighter before feeding the document so the text is
@@ -5708,8 +5863,15 @@ bool TextEditorPane::loadFile(const QString &filePath, QString *error)
         m_editor->setPlainText(doc.text);
         m_editor->setDocumentTitle(filePath);
         m_editor->document()->setModified(false);
-        m_stack->setCurrentWidget(m_editor);
         m_previewAvailable = true;
+        m_markdownFile = CodeTreeExporter::fenceLanguage(filePath) == QStringLiteral("md");
+        if (m_markdownPreviewEnabled && m_markdownFile
+            && m_byteSize <= 4 * 1024 * 1024) {
+            renderMarkdownPreview();
+            m_stack->setCurrentWidget(m_markdownPreview);
+        } else {
+            m_stack->setCurrentWidget(m_editor);
+        }
     } else {
         const QFileInfo info(filePath);
         QString reason;
@@ -5735,6 +5897,7 @@ bool TextEditorPane::loadFile(const QString &filePath, QString *error)
         *error = doc.error;
     }
     emit statusChanged();
+    emit markdownStateChanged();
     return m_previewAvailable;
 }
 
@@ -5782,12 +5945,15 @@ void TextEditorPane::clear()
     m_filePath.clear();
     m_byteSize = 0;
     m_previewAvailable = false;
+    m_markdownFile = false;
+    m_markdownPreview->clear();
     m_editor->clear();
     m_editor->setDocumentTitle(QString());
     m_editor->document()->setModified(false);
     m_placeholder->clear();
     m_stack->setCurrentWidget(m_placeholder);
     emit statusChanged();
+    emit markdownStateChanged();
 }
 
 void TextEditorPane::setZoomPercent(int percent)
@@ -5798,6 +5964,10 @@ void TextEditorPane::setZoomPercent(int percent)
     m_editor->setFont(font);
     m_editor->setTabStopDistance(4 * m_editor->fontMetrics().horizontalAdvance(u' '));
     static_cast<CodeEditor *>(m_editor)->refreshGutter();
+
+    QFont previewFont = m_markdownPreview->font();
+    previewFont.setPointSizeF(11.0 * m_zoomPercent / 100.0);
+    m_markdownPreview->setFont(previewFont);
     emit statusChanged();
 }
 
@@ -5813,10 +5983,101 @@ bool TextEditorPane::isReadOnly() const
     return m_editor->isReadOnly();
 }
 
+void TextEditorPane::setMarkdownPreviewEnabled(bool enabled)
+{
+    if (m_markdownPreviewEnabled == enabled) {
+        return;
+    }
+    m_markdownPreviewEnabled = enabled;
+    if (m_markdownFile && m_previewAvailable && m_byteSize <= 4 * 1024 * 1024) {
+        if (enabled) {
+            renderMarkdownPreview();
+            m_stack->setCurrentWidget(m_markdownPreview);
+        } else {
+            m_stack->setCurrentWidget(m_editor);
+        }
+    }
+    emit markdownStateChanged();
+}
+
+bool TextEditorPane::isCurrentFileMarkdown() const
+{
+    return m_previewAvailable && !m_filePath.isEmpty()
+        && CodeTreeExporter::fenceLanguage(m_filePath) == QStringLiteral("md");
+}
+
+bool TextEditorPane::isShowingMarkdownPreview() const
+{
+    return m_stack->currentWidget() == m_markdownPreview;
+}
+
+void TextEditorPane::renderMarkdownPreview()
+{
+    if (!m_markdownFile || m_filePath.isEmpty() || m_byteSize > 4 * 1024 * 1024) {
+        return;
+    }
+    // Read from the editor buffer so unsaved Raw edits render immediately
+    // without losing dirty state.
+    QString markdownText = m_editor->document()->toRawText();
+    markdownText.replace(QChar::ParagraphSeparator, u'\n');
+
+    QTextDocument *doc = m_markdownPreview->document();
+    const QFileInfo info(m_filePath);
+    doc->setBaseUrl(QUrl::fromLocalFile(info.absolutePath() + u'/'));
+
+    // Palette-derived styling so the preview is theme-aware (light and dark).
+    const QPalette pal = palette();
+    const QColor base = pal.color(QPalette::Base);
+    const QColor windowText = pal.color(QPalette::WindowText);
+    const QColor alternate = pal.color(QPalette::AlternateBase);
+    const QColor mid = pal.color(QPalette::Mid);
+    const QColor link = pal.color(QPalette::Link);
+    doc->setDefaultStyleSheet(QStringLiteral(
+        "body { color: %1; background-color: %2; font-family: sans-serif; }"
+        "pre, code { background-color: %3; color: %4; }"
+        "blockquote { border-left: 3px solid %5; margin: 0; padding-left: 1em; }"
+        "table, th, td { border: 1px solid %6; border-collapse: collapse; }"
+        "hr { border: none; border-top: 1px solid %7; }"
+        "a { color: %8; }")
+        .arg(windowText.name(), base.name(), alternate.name(), windowText.name(),
+             mid.name(), mid.name(), mid.name(), link.name()));
+    // setDefaultStyleSheet() only affects content parsed afterward, so it is
+    // set before setMarkdown().
+    doc->setMarkdown(markdownText);
+}
+
+void TextEditorPane::onMarkdownAnchorClicked(const QUrl &url)
+{
+    if (url.scheme() == u"http" || url.scheme() == u"https") {
+        QDesktopServices::openUrl(url);
+        return;
+    }
+    const QString fragment = url.fragment();
+    if (!fragment.isEmpty() && url.path().isEmpty()) {
+        m_markdownPreview->scrollToAnchor(fragment);
+        return;
+    }
+    const QString linkPath = url.toLocalFile();
+    if (linkPath.isEmpty()) {
+        return;
+    }
+    QFileInfo info(linkPath);
+    if (!info.isAbsolute()) {
+        info = QFileInfo(QFileInfo(m_filePath).absoluteDir(), linkPath);
+    }
+    const QString canonical = info.canonicalFilePath();
+    if (QFileInfo(canonical).isFile()) {
+        emit localLinkRequested(canonical);
+    }
+}
+
 void TextEditorPane::refreshTheme()
 {
     m_highlighter->setDarkMode(
         m_editor->palette().color(QPalette::Base).lightnessF() < 0.5);
+    if (isShowingMarkdownPreview()) {
+        renderMarkdownPreview();
+    }
 }
 
 QString TextEditorPane::encodingLabel() const
@@ -5844,15 +6105,37 @@ int TextEditorPane::cursorColumn() const
 
 #include "core/textfileio.h"
 
+#include <QTextBrowser>
 #include <QWidget>
 
 class CodeHighlighter;
 class QLabel;
 class QPlainTextEdit;
 class QStackedWidget;
+class QUrl;
+class QWheelEvent;
+
+class TestMarkdownPreview;
+
+class MarkdownPreviewBrowser : public QTextBrowser {
+    Q_OBJECT
+
+public:
+    explicit MarkdownPreviewBrowser(QWidget *parent = nullptr);
+
+signals:
+    void zoomDeltaRequested(int steps);
+
+protected:
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+};
 
 class TextEditorPane : public QWidget {
     Q_OBJECT
+
+    friend class TestMarkdownPreview;
 
 public:
     explicit TextEditorPane(QWidget *parent = nullptr);
@@ -5869,6 +6152,12 @@ public:
     void refreshTheme();
     bool isPreviewAvailable() const { return m_previewAvailable; }
 
+    // Markdown preview
+    void setMarkdownPreviewEnabled(bool enabled);
+    bool isMarkdownPreviewEnabled() const { return m_markdownPreviewEnabled; }
+    bool isCurrentFileMarkdown() const;
+    bool isShowingMarkdownPreview() const;
+
     QString encodingLabel() const;
     QString lineEndingLabel() const;
     qint64 byteSize() const { return m_byteSize; }
@@ -5881,10 +6170,13 @@ signals:
     void cursorPositionChanged(int line, int column);
     void statusChanged();
     void zoomDeltaRequested(int steps);
+    void localLinkRequested(const QString &absolutePath);
+    void markdownStateChanged();
 
 private:
     QStackedWidget *m_stack = nullptr;
     QPlainTextEdit *m_editor = nullptr;
+    MarkdownPreviewBrowser *m_markdownPreview = nullptr;
     CodeHighlighter *m_highlighter = nullptr;
     QLabel *m_placeholder = nullptr;
     QString m_filePath;
@@ -5894,6 +6186,11 @@ private:
     qint64 m_byteSize = 0;
     int m_zoomPercent = 100;
     bool m_previewAvailable = false;
+    bool m_markdownPreviewEnabled = true;
+    bool m_markdownFile = false;
+
+    void renderMarkdownPreview();
+    void onMarkdownAnchorClicked(const QUrl &url);
 };
 ```
 
