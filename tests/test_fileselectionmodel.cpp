@@ -123,6 +123,36 @@ private slots:
                                   QStringLiteral("src/c.h")}));
     }
 
+    void persistedSelectionRestoresWithStats()
+    {
+        m_model.setAutoPersist(true);
+        m_model.setFileChecked(QStringLiteral("a.txt"), true);
+        m_model.setFileChecked(QStringLiteral("src/b.cpp"), true);
+        QTRY_COMPARE(m_model.selectedFiles().size(), 2);
+
+        // A fresh model at the same root must restore the persisted selection
+        // and compute non-zero stats (m_restoring must not stay stuck true).
+        FileSelectionModel restored;
+        restored.setAutoPersist(true);
+        FileSelectionModel::Stats capturedStats;
+        bool statsReady = false;
+        QObject::connect(&restored, &FileSelectionModel::statsReady,
+                         [&](const FileSelectionModel::Stats &s) {
+                             capturedStats = s;
+                             statsReady = true;
+                         });
+        restored.setRoot(m_dir->path());
+
+        QTRY_COMPARE(restored.selectedFiles(),
+                     (QStringList{QStringLiteral("a.txt"),
+                                  QStringLiteral("src/b.cpp")}));
+        QTRY_VERIFY(statsReady);
+        QVERIFY(capturedStats.totalBytes != 0);
+        QVERIFY(capturedStats.totalLines != 0);
+        QCOMPARE(restored.stats().totalBytes, capturedStats.totalBytes);
+        QCOMPARE(restored.stats().totalLines, capturedStats.totalLines);
+    }
+
     void allowsDotDotPrefixedNames()
     {
         write(QStringLiteral("..notes"), "draft\n");

@@ -92,6 +92,8 @@ void FileSelectionModel::setRoot(const QString &root)
     m_eligibleCache.clear();
     m_stateCache.clear();
     m_restoring = false;
+    m_activeOpsId = 0;
+    m_activeFilterId = 0;
     restorePersisted(); // reads QSettings only; file filtering runs on worker
     emit changed();
     emit folderStatesChanged();
@@ -452,6 +454,11 @@ void FileSelectionModel::requestExport(const QString &outputPath,
     if (!m_opsWorker) {
         return;
     }
+    // A restore in progress is superseded: never leave m_restoring stuck true.
+    if (m_restoring) {
+        m_restoring = false;
+        m_activeFilterId = 0;
+    }
     m_activeOpsId = ++m_lastOpsId;
     m_opsWorker->setWanted(m_activeOpsId);
     QMetaObject::invokeMethod(m_opsWorker, "exportBundle", Qt::QueuedConnection,
@@ -466,6 +473,11 @@ void FileSelectionModel::requestLoadManifest(const QString &filePath)
 {
     if (!m_opsWorker) {
         return;
+    }
+    // A restore in progress is superseded: never leave m_restoring stuck true.
+    if (m_restoring) {
+        m_restoring = false;
+        m_activeFilterId = 0;
     }
     m_activeOpsId = ++m_lastOpsId;
     m_opsWorker->setWanted(m_activeOpsId);
@@ -500,6 +512,7 @@ void FileSelectionModel::onManifestLoaded(const QStringList &files,
 {
     if (m_restoring && id == m_activeFilterId) {
         m_restoring = false;
+        m_activeFilterId = 0;
         if (error.isEmpty()) {
             m_selected = files;
             persist();
@@ -579,7 +592,7 @@ void FileSelectionModel::restorePersisted()
     QMetaObject::invokeMethod(m_opsWorker, "filterSelection", Qt::QueuedConnection,
                               Q_ARG(QString, m_root),
                               Q_ARG(QStringList, candidates),
-                              Q_ARG(quint64, m_activeOpsId));
+                              Q_ARG(quint64, m_activeFilterId));
 }
 
 bool FileSelectionModel::saveManifest(const QString &filePath, QString *error) const

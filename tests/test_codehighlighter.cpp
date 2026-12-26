@@ -46,6 +46,37 @@ QColor colorForText(const QTextDocument &doc, const QString &needle,
     return QColor();
 }
 
+// Returns the character format at the first occurrence of needle, or an
+// invalid format if the needle has no format.
+QTextCharFormat formatForText(const QTextDocument &doc, const QString &needle,
+                              int occurrence = 0)
+{
+    const QString plain = doc.toPlainText();
+    qsizetype index = -1;
+    for (int i = 0; i <= occurrence; ++i) {
+        index = plain.indexOf(needle, index + 1);
+        if (index < 0) {
+            return QTextCharFormat();
+        }
+    }
+
+    qsizetype offset = index;
+    for (QTextBlock block = doc.firstBlock(); block.isValid();
+         block = block.next()) {
+        if (offset < block.length()) {
+            const QTextLayout *layout = block.layout();
+            for (const auto &range : layout->formats()) {
+                if (offset >= range.start && offset < range.start + range.length) {
+                    return range.format;
+                }
+            }
+            return QTextCharFormat();
+        }
+        offset -= block.length();
+    }
+    return QTextCharFormat();
+}
+
 bool hasForeground(const QTextDocument &doc, const QString &needle)
 {
     return colorForText(doc, needle).isValid();
@@ -115,6 +146,50 @@ private slots:
         QCOMPARE(blockAt(doc, 4).userState(), 0);
     }
 
+    void cppControlFlowStaysKeyword()
+    {
+        QTextDocument doc;
+        CodeHighlighter highlighter(&doc);
+        highlighter.setLanguage(QStringLiteral("cpp"));
+        doc.setPlainText(QStringLiteral(
+            "if (x) {\n"
+            "    while (y) {\n"
+            "        return (0);\n"
+            "    }\n"
+            "}\n"
+            "func();\n"));
+        highlighter.rehighlight();
+
+        const auto light = CodeHighlighter::lightColors();
+        QCOMPARE(colorForText(doc, QStringLiteral("if")), light.keyword);
+        QCOMPARE(colorForText(doc, QStringLiteral("while")), light.keyword);
+        QCOMPARE(colorForText(doc, QStringLiteral("return")), light.keyword);
+        QCOMPARE(colorForText(doc, QStringLiteral("func")), light.function);
+        QVERIFY(colorForText(doc, QStringLiteral("if")) != light.function);
+        QVERIFY(colorForText(doc, QStringLiteral("while")) != light.function);
+        QVERIFY(colorForText(doc, QStringLiteral("return")) != light.function);
+    }
+
+    void cppDigitSeparatorsNotStrings()
+    {
+        QTextDocument doc;
+        CodeHighlighter highlighter(&doc);
+        highlighter.setLanguage(QStringLiteral("cpp"));
+        doc.setPlainText(QStringLiteral(
+            "int n = 1'000'000;\n"
+            "char c = 'a';\n"
+            "char d = '\\n';\n"));
+        highlighter.rehighlight();
+
+        const auto light = CodeHighlighter::lightColors();
+        // Digit separators must not open single-quoted strings.
+        QCOMPARE(colorForText(doc, QStringLiteral("1'000'000")), light.number);
+        QVERIFY(colorForText(doc, QStringLiteral("1'000'000")) != light.string);
+        // Ordinary char literals still work as before.
+        QCOMPARE(colorForText(doc, QStringLiteral("'a'")), light.string);
+        QCOMPARE(colorForText(doc, QStringLiteral("'\\n'")), light.string);
+    }
+
     void markdownHeadingsAndFences()
     {
         QTextDocument doc;
@@ -137,6 +212,55 @@ private slots:
         QCOMPARE(colorForText(doc, QStringLiteral("## After")), light.heading);
         QVERIFY(doc.findBlock(1).userState() != 0);
         QCOMPARE(doc.findBlock(3).userState(), 0);
+    }
+
+    void markdownBoldNotItalicAndFenceSplit()
+    {
+        QTextDocument doc;
+        CodeHighlighter highlighter(&doc);
+        highlighter.setLanguage(QStringLiteral("md"));
+        doc.setPlainText(QStringLiteral(
+            "**bold** and *italic*\n"
+            "```cpp\n"
+            "# Not a heading\n"
+            "~~~\n"
+            "still in fence\n"
+            "```\n"
+            "after\n"));
+        highlighter.rehighlight();
+
+        const auto light = CodeHighlighter::lightColors();
+        // **bold** is Strong: bold weight, not italic (same emphasis color).
+        QVERIFY(formatForText(doc, QStringLiteral("**bold**")).fontWeight()
+                == QFont::Bold);
+        QVERIFY(!formatForText(doc, QStringLiteral("**bold**")).fontItalic());
+        // *italic* is Emphasis: italic.
+        QVERIFY(formatForText(doc, QStringLiteral("*italic*")).fontItalic());
+        QCOMPARE(colorForText(doc, QStringLiteral("**bold**")), light.emphasis);
+        QCOMPARE(colorForText(doc, QStringLiteral("*italic*")), light.emphasis);
+
+        // A ~~~ line must not close a ``` fence.
+        QVERIFY(blockAt(doc, 1).userState() != 0);  // ``` fence opened
+        QVERIFY(blockAt(doc, 3).userState() != 0);  // ~~~ does not close ```
+        QVERIFY(blockAt(doc, 4).userState() != 0);  // still inside ```
+        QCOMPARE(blockAt(doc, 5).userState(), 0);   // ``` closes the fence
+    }
+
+    void setEnabledClearsFormatsWhenDisabled()
+    {
+        QTextDocument doc;
+        CodeHighlighter highlighter(&doc);
+        highlighter.setLanguage(QStringLiteral("cpp"));
+        doc.setPlainText(QStringLiteral("int x = 1;\n"));
+        highlighter.rehighlight();
+        QVERIFY(hasForeground(doc, QStringLiteral("int")));
+
+        highlighter.setEnabled(false);
+        QVERIFY(!hasForeground(doc, QStringLiteral("int")));
+        QVERIFY(doc.firstBlock().layout()->formats().isEmpty());
+
+        highlighter.setEnabled(true);
+        QVERIFY(hasForeground(doc, QStringLiteral("int")));
     }
 
     void jsonAndIniHighlighting()
@@ -173,6 +297,29 @@ private slots:
                  light.comment);
     }
 
+    void jsonStringValuesStayString()
+    {
+        QTextDocument doc;
+        CodeHighlighter highlighter(&doc);
+        highlighter.setLanguage(QStringLiteral("json"));
+        doc.setPlainText(QStringLiteral(
+            "{\"msg\": \"true 123\", \"flag\": false, \"nested\": \"42\"}"));
+        highlighter.rehighlight();
+
+        const auto light = CodeHighlighter::lightColors();
+        QCOMPARE(colorForText(doc, QStringLiteral("\"msg\"")), light.attribute);
+        QCOMPARE(colorForText(doc, QStringLiteral("\"nested\"")), light.attribute);
+        // Keywords/numbers inside a string value keep String color.
+        QCOMPARE(colorForText(doc, QStringLiteral("\"true 123\"")), light.string);
+        QCOMPARE(colorForText(doc, QStringLiteral("true"), 0), light.string);
+        QCOMPARE(colorForText(doc, QStringLiteral("123"), 0), light.string);
+        QCOMPARE(colorForText(doc, QStringLiteral("\"42\"")), light.string);
+        QVERIFY(colorForText(doc, QStringLiteral("true")) != light.keyword);
+        QVERIFY(colorForText(doc, QStringLiteral("123")) != light.number);
+        // Unquoted keywords/numbers are unaffected.
+        QCOMPARE(colorForText(doc, QStringLiteral("false")), light.keyword);
+    }
+
     void longLineGuard()
     {
         QTextDocument doc;
@@ -186,6 +333,23 @@ private slots:
         highlighter.rehighlight();
         QVERIFY(!doc.isModified());
         QVERIFY(doc.firstBlock().layout()->formats().isEmpty());
+    }
+
+    void longLinePreservesBlockCommentState()
+    {
+        QTextDocument doc;
+        CodeHighlighter highlighter(&doc);
+        highlighter.setLanguage(QStringLiteral("cpp"));
+        const QString longLine = QStringLiteral("/* ") + QString(9000, u'x');
+        doc.setPlainText(QStringLiteral("/* start\n") + longLine
+                         + QStringLiteral("\nend */"));
+        highlighter.rehighlight();
+
+        // A long line inside an open block comment must preserve StateCppComment
+        // instead of resetting it to StateNone.
+        QVERIFY(blockAt(doc, 0).userState() != 0);
+        QVERIFY(blockAt(doc, 1).userState() != 0);
+        QCOMPARE(blockAt(doc, 2).userState(), 0);
     }
 
     void darkModeSwitchesColorsAndRehighlights()

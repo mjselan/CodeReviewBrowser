@@ -1,41 +1,42 @@
 📄 CMakeLists.txt
-📄 README.md
 📁 src
-├── 📄 src\appicons.cpp
-├── 📄 src\appicons.h
+├── 📄 src/appicons.cpp
+├── 📄 src/appicons.h
 ├── 📁 core
-│   ├── 📄 src\core\codetreeexporter.cpp
-│   ├── 📄 src\core\codetreeexporter.h
-│   ├── 📄 src\core\fileopsworker.cpp
-│   ├── 📄 src\core\fileopsworker.h
-│   ├── 📄 src\core\fileselectionmodel.cpp
-│   ├── 📄 src\core\fileselectionmodel.h
-│   ├── 📄 src\core\filewatchservice.cpp
-│   ├── 📄 src\core\filewatchservice.h
-│   ├── 📄 src\core\folderscanworker.cpp
-│   ├── 📄 src\core\folderscanworker.h
-│   ├── 📄 src\core\ignorerules.cpp
-│   ├── 📄 src\core\ignorerules.h
-│   ├── 📄 src\core\pathutil.cpp
-│   ├── 📄 src\core\pathutil.h
-│   ├── 📄 src\core\textfileio.cpp
-│   ├── 📄 src\core\textfileio.h
-│   ├── 📄 src\core\thememanager.cpp
-│   └── 📄 src\core\thememanager.h
-├── 📄 src\main.cpp
+│   ├── 📄 src/core/codetreeexporter.cpp
+│   ├── 📄 src/core/codetreeexporter.h
+│   ├── 📄 src/core/fileopsworker.cpp
+│   ├── 📄 src/core/fileopsworker.h
+│   ├── 📄 src/core/fileselectionmodel.cpp
+│   ├── 📄 src/core/fileselectionmodel.h
+│   ├── 📄 src/core/filewatchservice.cpp
+│   ├── 📄 src/core/filewatchservice.h
+│   ├── 📄 src/core/folderscanworker.cpp
+│   ├── 📄 src/core/folderscanworker.h
+│   ├── 📄 src/core/ignorerules.cpp
+│   ├── 📄 src/core/ignorerules.h
+│   ├── 📄 src/core/pathutil.cpp
+│   ├── 📄 src/core/pathutil.h
+│   ├── 📄 src/core/textfileio.cpp
+│   ├── 📄 src/core/textfileio.h
+│   ├── 📄 src/core/thememanager.cpp
+│   └── 📄 src/core/thememanager.h
+├── 📄 src/main.cpp
 └── 📁 ui
-    ├── 📄 src\ui\filelistpane.cpp
-    ├── 📄 src\ui\filelistpane.h
-    ├── 📄 src\ui\foldertreepane.cpp
-    ├── 📄 src\ui\foldertreepane.h
-    ├── 📄 src\ui\mainwindow.cpp
-    ├── 📄 src\ui\mainwindow.h
-    ├── 📄 src\ui\selectionproxymodel.cpp
-    ├── 📄 src\ui\selectionproxymodel.h
-    ├── 📄 src\ui\selectionsummarypane.cpp
-    ├── 📄 src\ui\selectionsummarypane.h
-    ├── 📄 src\ui\texteditorpane.cpp
-    └── 📄 src\ui\texteditorpane.h
+    ├── 📄 src/ui/codehighlighter.cpp
+    ├── 📄 src/ui/codehighlighter.h
+    ├── 📄 src/ui/filelistpane.cpp
+    ├── 📄 src/ui/filelistpane.h
+    ├── 📄 src/ui/foldertreepane.cpp
+    ├── 📄 src/ui/foldertreepane.h
+    ├── 📄 src/ui/mainwindow.cpp
+    ├── 📄 src/ui/mainwindow.h
+    ├── 📄 src/ui/selectionproxymodel.cpp
+    ├── 📄 src/ui/selectionproxymodel.h
+    ├── 📄 src/ui/selectionsummarypane.cpp
+    ├── 📄 src/ui/selectionsummarypane.h
+    ├── 📄 src/ui/texteditorpane.cpp
+    └── 📄 src/ui/texteditorpane.h
 
 // File: CMakeLists.txt
 
@@ -93,6 +94,7 @@ set(CORE_SOURCES
     src/ui/filelistpane.cpp
     src/ui/selectionsummarypane.cpp
     src/ui/texteditorpane.cpp
+    src/ui/codehighlighter.cpp
     src/appicons.cpp)
 
 set(CORE_HEADERS
@@ -111,6 +113,7 @@ set(CORE_HEADERS
     src/ui/filelistpane.h
     src/ui/selectionsummarypane.h
     src/ui/texteditorpane.h
+    src/ui/codehighlighter.h
     src/appicons.h)
 
 # Everything except main() lives in a static library so the application
@@ -227,7 +230,8 @@ if(BUILD_TESTING)
         tests/test_textfileio.cpp
         tests/test_fileselectionmodel.cpp
         tests/test_codetreeexporter.cpp
-        tests/test_selectionproxy.cpp)
+        tests/test_selectionproxy.cpp
+        tests/test_codehighlighter.cpp)
     target_link_libraries(test_core PRIVATE codereviewbrowser_core Qt6::Test)
     add_test(NAME test_core COMMAND test_core)
     # The suite instantiates widgets; force a headless platform so it also
@@ -306,82 +310,9 @@ if(UNIX AND NOT APPLE)
 endif()
 ```
 
-// File: README.md
-
-````md
-# CodeReviewBrowser
-
-CodeReviewBrowser is a Qt 6 Widgets desktop file browser, lightweight text
-editor, and `codetree.txt` context-bundle exporter for software projects.
-
-- Browse a project root with a left folder tree, an Explorer-style file detail
-  list (Name, Date modified, Type, Size), and an editable text editor.
-- Tri-state checkboxes on folders and files select eligible **text** files;
-  binary files stay visible for navigation but are marked `Binary (excluded)`
-  and cannot be previewed, edited, or exported.
-- Selection summaries show file count, total bytes, and total lines, with
-  Save/Load Selection JSON manifests and per-root auto-persistence.
-- The editor preserves encoding, BOM, and line endings (`CRLF`/`LF`/`CR`),
-  guards oversized text files, and tracks unsaved changes.
-- `codetree.txt` export (to file or clipboard) renders a deterministic tree
-  header followed by fenced file sections in sorted path order.
-
-## Building from source
-
-Requirements: C++20 compiler, CMake 3.21+, Ninja, Qt 6.5+
-(`Core`, `Gui`, `Widgets`; `Test` for unit tests).
-
-Locate Qt once per machine without exporting `QT_DIR`:
-
-```bat
-python tools\find_env.py --write-cmake
-```
-
-```bash
-python3 tools/find_env.py --write-cmake
-```
-
-That writes `build/dev-env.cmake` (gitignored); afterwards plain
-`cmake --preset debug` works with no environment variables. On Windows,
-`tools\windows\devcmd.bat` initializes MSVC + Qt + Ninja for any command:
-
-```bat
-tools\windows\devcmd.bat cmake --preset debug
-tools\windows\devcmd.bat cmake --build --preset debug
-tools\windows\devcmd.bat ctest --preset debug
-build\debug\codereviewbrowser.exe
-```
-
-On Windows, a post-build step copies the Qt runtime DLLs and platform plugins
-next to `codereviewbrowser.exe` and `test_core.exe`, so `ctest` and local runs
-do not depend on `QT_DIR\bin` being on `PATH`.
-
-Python locator tests: `python tests/test_find_env.py`
-(`python3 tests/test_find_env.py` on Linux/macOS).
-
-## Packaging & installation
-
-See [Installer/README.md](Installer/README.md) for the platform scripts,
-[docs/packaging.md](docs/packaging.md) for exact staged contents and
-troubleshooting, and [docs/packagingGeneral.md](docs/packagingGeneral.md) for
-the cross-platform rules. Agent skills live in `.opencode/skills/`
-(index: [docs/skills.md](docs/skills.md)).
-
-| Platform | Command | Output |
-|---|---|---|
-| Windows | `tools\windows\devcmd.bat Installer\Windows\windeploy.bat` then `...\make-installer.bat` | `Installer/Windows/CodeReviewBrowser-<version>-offline.exe` |
-| macOS | `./Installer/MacOS/macdeploy.sh` then `./Installer/MacOS/make-installer.sh` | `Installer/MacOS/CodeReviewBrowser-<version>.dmg` (or `-offline.dmg` with `--ifw`) |
-| Linux | `./Installer/Linux/linuxdeploy.sh` then `./Installer/Linux/make-installer.sh` | `Installer/Linux/CodeReviewBrowser-<version>-offline.run` |
-
-The version comes from `project(VERSION ...)` in `CMakeLists.txt` (currently
-0.1.0); `Installer/sync-versions.cmake` propagates it to the installer
-metadata. Associations cover folders/projects and plain-text files, not
-Markdown document types.
-````
-
 // Directory: src
 
-// File: src\appicons.cpp
+// File: src/appicons.cpp
 
 ```cpp
 #include "appicons.h"
@@ -452,7 +383,7 @@ QIcon appIcon()
 }
 ```
 
-// File: src\appicons.h
+// File: src/appicons.h
 
 ```h
 #pragma once
@@ -470,9 +401,9 @@ QImage makeAppIcon(int size);
 QIcon appIcon();
 ```
 
-// Directory: src\core
+// Directory: src/core
 
-// File: src\core\codetreeexporter.cpp
+// File: src/core/codetreeexporter.cpp
 
 ```cpp
 #include "codetreeexporter.h"
@@ -602,6 +533,15 @@ QString fenceLanguage(const QString &filePath)
         {QStringLiteral("css"), QStringLiteral("css")},
         {QStringLiteral("sql"), QStringLiteral("sql")},
         {QStringLiteral("cmake"), QStringLiteral("cmake")},
+        {QStringLiteral("toml"), QStringLiteral("ini")},
+        {QStringLiteral("ps1"), QStringLiteral("ps1")},
+        {QStringLiteral("cs"), QStringLiteral("cs")},
+        {QStringLiteral("rs"), QStringLiteral("rs")},
+        {QStringLiteral("go"), QStringLiteral("go")},
+        {QStringLiteral("java"), QStringLiteral("java")},
+        {QStringLiteral("pro"), QStringLiteral("pro")},
+        {QStringLiteral("cmd"), QStringLiteral("bat")},
+        {QStringLiteral("markdown"), QStringLiteral("md")},
     };
     return languages.value(ext);
 }
@@ -742,7 +682,7 @@ bool writeToFile(const QString &root, const QStringList &relativeFiles,
 } // namespace CodeTreeExporter
 ```
 
-// File: src\core\codetreeexporter.h
+// File: src/core/codetreeexporter.h
 
 ```h
 #pragma once
@@ -776,7 +716,7 @@ QString fenceForContent(const QString &content);
 } // namespace CodeTreeExporter
 ```
 
-// File: src\core\fileopsworker.cpp
+// File: src/core/fileopsworker.cpp
 
 ```cpp
 #include "fileopsworker.h"
@@ -932,7 +872,7 @@ void FileOpsWorker::loadManifest(const QString &root, const QString &path,
 }
 ```
 
-// File: src\core\fileopsworker.h
+// File: src/core/fileopsworker.h
 
 ```h
 #pragma once
@@ -987,7 +927,7 @@ private:
 };
 ```
 
-// File: src\core\fileselectionmodel.cpp
+// File: src/core/fileselectionmodel.cpp
 
 ```cpp
 #include "fileselectionmodel.h"
@@ -1084,6 +1024,8 @@ void FileSelectionModel::setRoot(const QString &root)
     m_eligibleCache.clear();
     m_stateCache.clear();
     m_restoring = false;
+    m_activeOpsId = 0;
+    m_activeFilterId = 0;
     restorePersisted(); // reads QSettings only; file filtering runs on worker
     emit changed();
     emit folderStatesChanged();
@@ -1444,6 +1386,11 @@ void FileSelectionModel::requestExport(const QString &outputPath,
     if (!m_opsWorker) {
         return;
     }
+    // A restore in progress is superseded: never leave m_restoring stuck true.
+    if (m_restoring) {
+        m_restoring = false;
+        m_activeFilterId = 0;
+    }
     m_activeOpsId = ++m_lastOpsId;
     m_opsWorker->setWanted(m_activeOpsId);
     QMetaObject::invokeMethod(m_opsWorker, "exportBundle", Qt::QueuedConnection,
@@ -1458,6 +1405,11 @@ void FileSelectionModel::requestLoadManifest(const QString &filePath)
 {
     if (!m_opsWorker) {
         return;
+    }
+    // A restore in progress is superseded: never leave m_restoring stuck true.
+    if (m_restoring) {
+        m_restoring = false;
+        m_activeFilterId = 0;
     }
     m_activeOpsId = ++m_lastOpsId;
     m_opsWorker->setWanted(m_activeOpsId);
@@ -1492,6 +1444,7 @@ void FileSelectionModel::onManifestLoaded(const QStringList &files,
 {
     if (m_restoring && id == m_activeFilterId) {
         m_restoring = false;
+        m_activeFilterId = 0;
         if (error.isEmpty()) {
             m_selected = files;
             persist();
@@ -1571,7 +1524,7 @@ void FileSelectionModel::restorePersisted()
     QMetaObject::invokeMethod(m_opsWorker, "filterSelection", Qt::QueuedConnection,
                               Q_ARG(QString, m_root),
                               Q_ARG(QStringList, candidates),
-                              Q_ARG(quint64, m_activeOpsId));
+                              Q_ARG(quint64, m_activeFilterId));
 }
 
 bool FileSelectionModel::saveManifest(const QString &filePath, QString *error) const
@@ -1605,7 +1558,7 @@ bool FileSelectionModel::saveManifest(const QString &filePath, QString *error) c
 
 ```
 
-// File: src\core\fileselectionmodel.h
+// File: src/core/fileselectionmodel.h
 
 ```h
 #pragma once
@@ -1725,7 +1678,7 @@ private:
 };
 ```
 
-// File: src\core\filewatchservice.cpp
+// File: src/core/filewatchservice.cpp
 
 ```cpp
 #include "filewatchservice.h"
@@ -1849,7 +1802,7 @@ void FileWatchService::suppressPath(const QString &filePath)
 }
 ```
 
-// File: src\core\filewatchservice.h
+// File: src/core/filewatchservice.h
 
 ```h
 #pragma once
@@ -1891,7 +1844,7 @@ private:
 };
 ```
 
-// File: src\core\folderscanworker.cpp
+// File: src/core/folderscanworker.cpp
 
 ```cpp
 #include "folderscanworker.h"
@@ -1990,7 +1943,7 @@ void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
 }
 ```
 
-// File: src\core\folderscanworker.h
+// File: src/core/folderscanworker.h
 
 ```h
 #pragma once
@@ -2027,7 +1980,7 @@ private:
 };
 ```
 
-// File: src\core\ignorerules.cpp
+// File: src/core/ignorerules.cpp
 
 ```cpp
 #include "ignorerules.h"
@@ -2216,7 +2169,7 @@ bool IgnoreRules::isIgnoredRelative(const QString &relativePath, bool isDir) con
 }
 ```
 
-// File: src\core\ignorerules.h
+// File: src/core/ignorerules.h
 
 ```h
 #pragma once
@@ -2254,7 +2207,7 @@ private:
 };
 ```
 
-// File: src\core\pathutil.cpp
+// File: src/core/pathutil.cpp
 
 ```cpp
 #include "pathutil.h"
@@ -2305,7 +2258,7 @@ bool isWithinRoot(const QString &root, const QString &candidatePath)
 } // namespace PathUtil
 ```
 
-// File: src\core\pathutil.h
+// File: src/core/pathutil.h
 
 ```h
 #pragma once
@@ -2324,7 +2277,7 @@ bool isWithinRoot(const QString &root, const QString &candidatePath);
 } // namespace PathUtil
 ```
 
-// File: src\core\textfileio.cpp
+// File: src/core/textfileio.cpp
 
 ```cpp
 #include "textfileio.h"
@@ -2823,7 +2776,7 @@ QString lineEndingLabel(LineEnding ending)
 } // namespace TextFileIO
 ```
 
-// File: src\core\textfileio.h
+// File: src/core/textfileio.h
 
 ```h
 #pragma once
@@ -2903,7 +2856,7 @@ int countLines(const QString &text);
 } // namespace TextFileIO
 ```
 
-// File: src\core\thememanager.cpp
+// File: src/core/thememanager.cpp
 
 ```cpp
 #include "thememanager.h"
@@ -2975,7 +2928,7 @@ void ThemeManager::apply() const
 }
 ```
 
-// File: src\core\thememanager.h
+// File: src/core/thememanager.h
 
 ```h
 #pragma once
@@ -3005,7 +2958,7 @@ private:
 
 // Directory: src
 
-// File: src\main.cpp
+// File: src/main.cpp
 
 ```cpp
 #include "ui/mainwindow.h"
@@ -3076,9 +3029,886 @@ int main(int argc, char *argv[])
 }
 ```
 
-// Directory: src\ui
+// Directory: src/ui
 
-// File: src\ui\filelistpane.cpp
+// File: src/ui/codehighlighter.cpp
+
+```cpp
+#include "codehighlighter.h"
+
+#include <QRegularExpression>
+#include <QTextDocument>
+
+namespace {
+
+constexpr qsizetype kMaxHighlightedLineLength = 8192;
+
+QString wordPattern(const char *words)
+{
+    const QStringList list = QString::fromLatin1(words).split(u' ');
+    return QStringLiteral(R"re(\b(?:%1)\b)re").arg(list.join(u'|'));
+}
+
+QString numberPattern()
+{
+    return QStringLiteral(
+        R"re(\b(?:0[xX][0-9a-fA-F_']+|0[bB][01_']+|0[oO][0-7_']+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)(?:[uUlLfFdD]?)\b)re");
+}
+
+QString doubleQuotedString()
+{
+    return QStringLiteral(R"re("(?:\\.|[^"\\])*")re");
+}
+
+bool isAsciiHexDigit(QChar ch)
+{
+    return (ch >= u'0' && ch <= u'9') || (ch >= u'a' && ch <= u'f')
+        || (ch >= u'A' && ch <= u'F');
+}
+
+} // namespace
+
+// --- Presets -----------------------------------------------------------------
+
+CodeHighlighter::SyntaxColors CodeHighlighter::lightColors()
+{
+    return SyntaxColors{
+        QColor(QStringLiteral("#0000C0")), // keyword
+        QColor(QStringLiteral("#007080")), // type
+        QColor(QStringLiteral("#9A3C00")), // preprocessor
+        QColor(QStringLiteral("#008000")), // string
+        QColor(QStringLiteral("#608060")), // comment
+        QColor(QStringLiteral("#B00040")), // number
+        QColor(QStringLiteral("#6A1B9A")), // function
+        QColor(QStringLiteral("#8A4B00")), // attribute
+        QColor(QStringLiteral("#0B4F9C")), // heading
+        QColor(QStringLiteral("#B05000")), // emphasis
+        QColor(QStringLiteral("#6B3FA0"))  // codeSpan
+    };
+}
+
+CodeHighlighter::SyntaxColors CodeHighlighter::darkColors()
+{
+    return SyntaxColors{
+        QColor(QStringLiteral("#569CD6")), // keyword
+        QColor(QStringLiteral("#4EC9B0")), // type
+        QColor(QStringLiteral("#C586C0")), // preprocessor
+        QColor(QStringLiteral("#CE9178")), // string
+        QColor(QStringLiteral("#6A9955")), // comment
+        QColor(QStringLiteral("#B5CEA8")), // number
+        QColor(QStringLiteral("#DCDCAA")), // function
+        QColor(QStringLiteral("#9CDCFE")), // attribute
+        QColor(QStringLiteral("#75BEFF")), // heading
+        QColor(QStringLiteral("#D7BA7D")), // emphasis
+        QColor(QStringLiteral("#C586C0"))  // codeSpan
+    };
+}
+
+CodeHighlighter::CodeHighlighter(QTextDocument *parent)
+    : QSyntaxHighlighter(parent)
+{
+    m_formats.resize(static_cast<int>(Role::Count));
+    updateFormats();
+}
+
+void CodeHighlighter::setLanguage(const QString &languageId)
+{
+    if (languageId == m_language) {
+        return;
+    }
+    m_language = languageId;
+    compileRules(languageId);
+    rehighlight();
+}
+
+void CodeHighlighter::setDarkMode(bool dark)
+{
+    if (dark == m_darkMode) {
+        return;
+    }
+    m_darkMode = dark;
+    updateFormats();
+    rehighlight();
+}
+
+void CodeHighlighter::setEnabled(bool enabled)
+{
+    if (enabled == m_enabled) {
+        return;
+    }
+    m_enabled = enabled;
+    rehighlight();
+}
+
+void CodeHighlighter::updateFormats()
+{
+    const SyntaxColors c = m_darkMode ? darkColors() : lightColors();
+    auto set = [this](Role role, const QColor &color, bool bold = false,
+                      bool italic = false) {
+        QTextCharFormat format;
+        format.setForeground(color);
+        if (bold) {
+            format.setFontWeight(QFont::Bold);
+        }
+        if (italic) {
+            format.setFontItalic(true);
+        }
+        m_formats[static_cast<int>(role)] = format;
+    };
+
+    set(Role::Keyword, c.keyword, true);
+    set(Role::Type, c.type);
+    set(Role::Preprocessor, c.preprocessor);
+    set(Role::String, c.string);
+    set(Role::Comment, c.comment, false, true);
+    set(Role::Number, c.number);
+    set(Role::Function, c.function);
+    set(Role::Attribute, c.attribute);
+    set(Role::Heading, c.heading, true);
+    set(Role::Emphasis, c.emphasis, false, true);
+    set(Role::Strong, c.emphasis, true);
+    set(Role::CodeSpan, c.codeSpan);
+}
+
+void CodeHighlighter::addRule(const QString &pattern, Role role, int captureGroup,
+                              QRegularExpression::PatternOptions options)
+{
+    Rule rule;
+    rule.pattern = QRegularExpression(pattern, options);
+    rule.role = role;
+    rule.captureGroup = captureGroup;
+    m_rules.append(rule);
+}
+
+void CodeHighlighter::compileRules(const QString &languageId)
+{
+    m_rules.clear();
+    if (languageId.isEmpty() || languageId == u"txt") {
+        return;
+    }
+
+    if (languageId == u"cpp" || languageId == u"h") {
+        addRule(QStringLiteral(R"re(\b([A-Za-z_]\w*)\s*(?=\())re"),
+               Role::Function, 1);
+        addRule(wordPattern("alignas alignof and and_eq asm auto bool break case "
+                            "catch char char8_t char16_t char32_t class compl "
+                            "const consteval constexpr constinit const_cast "
+                            "continue co_await co_return co_yield decltype "
+                            "default delete do double dynamic_cast else enum "
+                            "explicit export extern false float for friend goto "
+                            "if inline int long mutable namespace new noexcept "
+                            "not not_eq nullptr operator or or_eq private "
+                            "protected public register reinterpret_cast requires "
+                            "return short signed sizeof static static_assert "
+                            "static_cast struct switch template this thread_local "
+                            "throw true try typedef typeid typename union unsigned "
+                            "using virtual void volatile wchar_t while xor xor_eq"),
+               Role::Keyword);
+        addRule(QStringLiteral(R"re(\bQ[A-Z]\w*\b|\b(?:size_t|ptrdiff_t|int\d+_t|uint\d+_t|std::\w+)\b)re"),
+               Role::Type);
+        addRule(QStringLiteral(R"re(^\s*#\s*(?:include|define|undef|if|ifdef|ifndef|elif|else|endif|pragma|error|warning|line)\b)re"),
+               Role::Preprocessor);
+        addRule(QStringLiteral(R"re(\b(?:Q_OBJECT|Q_PROPERTY|Q_ENUM|Q_INVOKABLE|Q_SLOTS|Q_SIGNALS|Q_EMIT|signals|slots|emit)\b|\[\[[^\]]+\]\])re"),
+               Role::Attribute);
+        addRule(numberPattern(), Role::Number);
+        return;
+    }
+
+    if (languageId == u"cs" || languageId == u"rs" || languageId == u"go"
+        || languageId == u"java") {
+        addRule(QStringLiteral(R"re(\b([A-Za-z_]\w*)\s*(?=\())re"),
+               Role::Function, 1);
+        if (languageId == u"cs") {
+            addRule(wordPattern("abstract as base bool break byte case catch char "
+                                "checked class const continue decimal default "
+                                "delegate do double else enum event explicit "
+                                "extern false finally fixed float for foreach "
+                                "goto if implicit in int interface internal is "
+                                "lock long namespace new null object operator "
+                                "out override params private protected public "
+                                "readonly ref return sbyte sealed short sizeof "
+                                "stackalloc static string struct switch this "
+                                "throw true try typeof uint ulong unchecked "
+                                "unsafe ushort using virtual void volatile while "
+                                "var async await get set record nameof"),
+                   Role::Keyword);
+        } else if (languageId == u"rs") {
+            addRule(wordPattern("as async await break const continue crate dyn "
+                                "else enum extern false fn for if impl in let "
+                                "loop match mod move mut pub ref return self Self "
+                                "static struct super trait true type unsafe use "
+                                "where while bool char str i8 i16 i32 i64 i128 "
+                                "isize u8 u16 u32 u64 u128 usize f32 f64"),
+                   Role::Keyword);
+        } else if (languageId == u"go") {
+            addRule(wordPattern("break case chan const continue default defer "
+                                "else fallthrough for func go goto if import "
+                                "interface map package range return select struct "
+                                "switch type var bool byte complex64 complex128 "
+                                "error float32 float64 int int8 int16 int32 "
+                                "int64 rune string uint uint8 uint16 uint32 "
+                                "uint64 uintptr true false nil make new len cap "
+                                "append copy delete panic recover"),
+                   Role::Keyword);
+        } else {
+            addRule(wordPattern("abstract assert boolean break byte case catch "
+                                "char class const continue default do double "
+                                "else enum extends final finally float for goto "
+                                "if implements import instanceof int interface "
+                                "long native new package private protected "
+                                "public return short static strictfp super "
+                                "switch synchronized this throw throws transient "
+                                "try void volatile while true false null var "
+                                "record sealed permits yield"),
+                   Role::Keyword);
+        }
+        addRule(numberPattern(), Role::Number);
+        return;
+    }
+
+    if (languageId == u"cmake") {
+        addRule(QStringLiteral(R"re(\b(?:if|elseif|else|endif|foreach|endforeach|while|endwhile|function|endfunction|macro|endmacro|include|set|unset|list|add_executable|add_library|target_link_libraries|target_include_directories|target_compile_definitions|find_package|install|option|message|project|cmake_minimum_required|add_subdirectory|file|string|math|return|break|continue)\b)re"),
+               Role::Keyword);
+        addRule(QStringLiteral(R"re(\$\{[A-Za-z0-9_.:+-]+\})re"),
+               Role::Type);
+        addRule(numberPattern(), Role::Number);
+        return;
+    }
+
+    if (languageId == u"json") {
+        addRule(QStringLiteral(R"re(\b-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?\b)re"),
+               Role::Number);
+        addRule(wordPattern("true false null"), Role::Keyword);
+        addRule(doubleQuotedString(), Role::String);
+        addRule(QStringLiteral(R"re("(?:\\.|[^"\\])*"(?=\s*:))re"),
+               Role::Attribute);
+        return;
+    }
+
+    if (languageId == u"ini") {
+        addRule(QStringLiteral(R"re(^\s*\[[^\]]+\])re"), Role::Heading);
+        addRule(QStringLiteral(R"re(^\s*([A-Za-z0-9_.\-]+)\s*(?==))re"),
+               Role::Attribute, 1);
+        addRule(wordPattern("true false yes no on off"), Role::Keyword,
+                0, QRegularExpression::CaseInsensitiveOption);
+        addRule(numberPattern(), Role::Number);
+        addRule(doubleQuotedString(), Role::String);
+        addRule(QStringLiteral(R"re('(?:''|[^'])*')re"), Role::String);
+        return;
+    }
+
+    if (languageId == u"py") {
+        addRule(wordPattern("and as assert async await break class continue def "
+                            "del elif else except finally for from global if "
+                            "import in is lambda nonlocal not or pass raise "
+                            "return try while with yield match case True False "
+                            "None"),
+               Role::Keyword);
+        addRule(wordPattern("int float str bool list dict set tuple bytes "
+                            "object type self cls Exception ValueError TypeError "
+                            "KeyError RuntimeError"),
+               Role::Type);
+        addRule(QStringLiteral(R"re(^\s*@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)re"),
+               Role::Attribute);
+        addRule(QStringLiteral(R"re(\bdef\s+([A-Za-z_]\w*)\b)re"),
+               Role::Function, 1);
+        addRule(numberPattern(), Role::Number);
+        return;
+    }
+
+    if (languageId == u"xml" || languageId == u"html") {
+        addRule(QStringLiteral(R"re(</?[A-Za-z_][\w:.-]*|/?>)re"),
+               Role::Keyword);
+        addRule(QStringLiteral(R"re(\b([A-Za-z_:][\w:.-]*)\s*(?==))re"),
+               Role::Attribute, 1);
+        addRule(QStringLiteral(R"re(&[A-Za-z0-9#]+;)re"), Role::Type);
+        return;
+    }
+
+    if (languageId == u"sh") {
+        addRule(wordPattern("if then else elif fi for in do done while until "
+                            "case esac function return export local source alias "
+                            "unset set shift exit echo cd test"),
+               Role::Keyword);
+        addRule(QStringLiteral(R"re(\$[A-Za-z_]\w*|\$\{[^}]+\}|\$[0-9?$@#*!])re"),
+               Role::Attribute);
+        addRule(numberPattern(), Role::Number);
+        return;
+    }
+
+    if (languageId == u"ps1") {
+        addRule(wordPattern("function param begin process end if elseif else "
+                            "switch for foreach while do until try catch finally "
+                            "throw return break continue filter class enum using "
+                            "export import local Write-Host Write-Output Get- "
+                            "Set- New-"),
+               Role::Keyword, 0, QRegularExpression::CaseInsensitiveOption);
+        addRule(QStringLiteral(R"re(\$[A-Za-z_]\w*)re"), Role::Attribute);
+        addRule(numberPattern(), Role::Number);
+        return;
+    }
+
+    if (languageId == u"bat") {
+        addRule(wordPattern("if else for in do goto call set echo off on exist "
+                            "not defined equ neq lss leq gtr geq exit shift "
+                            "pause rem"),
+               Role::Keyword, 0, QRegularExpression::CaseInsensitiveOption);
+        addRule(QStringLiteral(R"re(%[A-Za-z_][\w]*%|%%[A-Za-z_][\w]*|%[0-9])re"),
+               Role::Attribute);
+        addRule(doubleQuotedString(), Role::String);
+        addRule(QStringLiteral(R"re(^\s*(?:rem\b|::).*$)re"), Role::Comment,
+                0, QRegularExpression::CaseInsensitiveOption);
+        return;
+    }
+
+    if (languageId == u"js" || languageId == u"ts" || languageId == u"qml") {
+        addRule(QStringLiteral(R"re(\b([A-Za-z_$][\w$]*)\s*(?=\())re"),
+               Role::Function, 1);
+        addRule(wordPattern("break case catch class const continue debugger "
+                            "default delete do else enum export extends false "
+                            "finally for function if import in instanceof let "
+                            "new null of return static super switch this throw "
+                            "true try typeof var void while with yield async "
+                            "await interface implements private protected "
+                            "public readonly type as property signal anchors "
+                            "Component Item"),
+               Role::Keyword);
+        addRule(numberPattern(), Role::Number);
+        return;
+    }
+
+    if (languageId == u"css") {
+        addRule(QStringLiteral(R"re(^\s*([A-Za-z_][\w-]*)\s*(?=:))re"),
+               Role::Attribute, 1);
+        addRule(QStringLiteral(R"re(@[A-Za-z_-]+)re"), Role::Preprocessor);
+        addRule(wordPattern("none block inline flex grid absolute relative "
+                            "hidden visible auto solid dashed bold italic "
+                            "center left right top bottom"),
+               Role::Keyword);
+        addRule(numberPattern(), Role::Number);
+        return;
+    }
+
+    if (languageId == u"sql") {
+        addRule(wordPattern("SELECT FROM WHERE INSERT INTO VALUES UPDATE SET "
+                            "DELETE CREATE TABLE DROP ALTER INDEX JOIN LEFT "
+                            "RIGHT INNER OUTER ON GROUP BY ORDER HAVING LIMIT "
+                            "AS AND OR NOT NULL TRUE FALSE PRIMARY KEY FOREIGN "
+                            "REFERENCES UNIQUE DEFAULT"),
+               Role::Keyword, 0, QRegularExpression::CaseInsensitiveOption);
+        addRule(numberPattern(), Role::Number);
+        return;
+    }
+
+    if (languageId == u"yaml") {
+        addRule(QStringLiteral(R"re(^\s*([\w.\-/]+)\s*(?=:))re"),
+               Role::Attribute, 1);
+        addRule(wordPattern("true false yes no null ~"), Role::Keyword,
+                0, QRegularExpression::CaseInsensitiveOption);
+        addRule(numberPattern(), Role::Number);
+        addRule(QStringLiteral(R"re(^\s*---\s*$|^\s*\.\.\.\s*$)re"),
+               Role::Preprocessor);
+        return;
+    }
+
+    if (languageId == u"pro") {
+        addRule(wordPattern("QT CONFIG SOURCES HEADERS FORMS RESOURCES "
+                            "INCLUDEPATH LIBS DEFINES TARGET TEMPLATE VERSION "
+                            "DESTDIR OBJECTS_DIR MOC_DIR UI_DIR RCC_DIR "
+                            "TRANSLATIONS contains equals include message error "
+                            "warning isEmpty unix win32 macx debug release"),
+               Role::Keyword);
+        addRule(QStringLiteral(R"re(\$\$[A-Za-z_]\w*|\$\{[^}]+\})re"),
+               Role::Attribute);
+        addRule(numberPattern(), Role::Number);
+        return;
+    }
+
+    if (languageId == u"md") {
+        addRule(QStringLiteral(R"re(^\s{0,3}#{1,6}(?:\s+.*)?$)re"),
+               Role::Heading);
+        addRule(QStringLiteral(R"re(\[[^\]\n]+\]\([^)\n]*\))re"),
+               Role::Attribute);
+        addRule(QStringLiteral(R"re(\*[^*\n]+\*|_[^_\n]+_)re"),
+               Role::Emphasis);
+        addRule(QStringLiteral(R"re(\*\*[^*\n]+\*\*|__[^_\n]+__)re"),
+               Role::Strong);
+        addRule(QStringLiteral(R"re(`[^`\n]+`)re"), Role::CodeSpan);
+    }
+}
+
+void CodeHighlighter::applyFormat(qsizetype start, qsizetype count, Role role)
+{
+    if (count > 0) {
+        setFormat(static_cast<int>(start), static_cast<int>(count),
+                  m_formats[static_cast<int>(role)]);
+    }
+}
+
+void CodeHighlighter::applyRules(const QString &text)
+{
+    for (const Rule &rule : m_rules) {
+        QRegularExpressionMatchIterator it = rule.pattern.globalMatch(text);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch match = it.next();
+            applyFormat(match.capturedStart(rule.captureGroup),
+                        match.capturedLength(rule.captureGroup), rule.role);
+        }
+    }
+}
+
+// Lexers run after the word rules so strings and comments always win over
+// keywords/numbers inside them, while never letting a comment marker inside a
+// string (or vice versa) steal the wrong format.
+
+void CodeHighlighter::highlightCStyle(const QString &text, bool blockComments,
+                                      const QString &lineComment,
+                                      bool singleQuoteStrings,
+                                      bool backtickStrings,
+                                      bool digitSeparators)
+{
+    const QChar line0 = lineComment.isEmpty() ? QChar() : lineComment.at(0);
+    const QChar line1 = lineComment.size() > 1 ? lineComment.at(1) : QChar();
+
+    qsizetype i = 0;
+    if (blockComments && previousBlockState() == StateCppComment) {
+        const qsizetype end = text.indexOf(QStringLiteral("*/"));
+        if (end < 0) {
+            applyFormat(0, text.size(), Role::Comment);
+            setCurrentBlockState(StateCppComment);
+            return;
+        }
+        applyFormat(0, end + 2, Role::Comment);
+        i = end + 2;
+    }
+
+    while (i < text.size()) {
+        const QChar ch = text.at(i);
+        if (ch == u'"' || (singleQuoteStrings && ch == u'\'')
+            || (backtickStrings && ch == u'`')) {
+            // C++14 digit separators: 1'000'000 — a quote surrounded by hex
+            // digits is not a string literal.
+            if (singleQuoteStrings && ch == u'\'' && digitSeparators
+                && i > 0 && i + 1 < text.size()
+                && isAsciiHexDigit(text.at(i - 1))
+                && isAsciiHexDigit(text.at(i + 1))) {
+                ++i;
+                continue;
+            }
+            const int start = i++;
+            while (i < text.size()) {
+                if (text.at(i) == u'\\') {
+                    i += 2;
+                    continue;
+                }
+                if (text.at(i) == ch) {
+                    ++i;
+                    break;
+                }
+                ++i;
+            }
+            applyFormat(start, i - start, Role::String);
+            continue;
+        }
+        if (!line0.isNull() && ch == line0
+            && (line1.isNull()
+                || (i + 1 < text.size() && text.at(i + 1) == line1))) {
+            applyFormat(i, text.size() - i, Role::Comment);
+            break;
+        }
+        if (blockComments && ch == u'/' && i + 1 < text.size()
+            && text.at(i + 1) == u'*') {
+            const qsizetype end = text.indexOf(QStringLiteral("*/"), i + 2);
+            if (end < 0) {
+                applyFormat(i, text.size() - i, Role::Comment);
+                setCurrentBlockState(StateCppComment);
+                return;
+            }
+            applyFormat(i, end + 2 - i, Role::Comment);
+            i = end + 2;
+            continue;
+        }
+        ++i;
+    }
+}
+
+void CodeHighlighter::highlightHashComments(const QString &text)
+{
+    qsizetype i = 0;
+    while (i < text.size()) {
+        const QChar ch = text.at(i);
+        if (ch == u'"' || ch == u'\'') {
+            const int start = i++;
+            while (i < text.size()) {
+                if (ch == u'"' && text.at(i) == u'\\') {
+                    i += 2;
+                    continue;
+                }
+                if (text.at(i) == ch) {
+                    ++i;
+                    break;
+                }
+                ++i;
+            }
+            applyFormat(start, i - start, Role::String);
+            continue;
+        }
+        if (ch == u'#') {
+            applyFormat(i, text.size() - i, Role::Comment);
+            break;
+        }
+        ++i;
+    }
+}
+
+void CodeHighlighter::highlightIniComments(const QString &text)
+{
+    qsizetype i = 0;
+    while (i < text.size()) {
+        const QChar ch = text.at(i);
+        if (ch == u'"' || ch == u'\'') {
+            const int start = i++;
+            while (i < text.size()) {
+                if (ch == u'"' && text.at(i) == u'\\') {
+                    i += 2;
+                    continue;
+                }
+                if (text.at(i) == ch) {
+                    ++i;
+                    break;
+                }
+                ++i;
+            }
+            applyFormat(start, i - start, Role::String);
+            continue;
+        }
+        if (ch == u'#' || ch == u';') {
+            applyFormat(i, text.size() - i, Role::Comment);
+            break;
+        }
+        ++i;
+    }
+}
+
+void CodeHighlighter::highlightPythonLexer(const QString &text)
+{
+    auto tripleAt = [&text](qsizetype index, QChar quote) {
+        return index + 2 < text.size() && text.at(index) == quote
+               && text.at(index + 1) == quote && text.at(index + 2) == quote;
+    };
+
+    qsizetype i = 0;
+    if (previousBlockState() == StatePyTripleDouble
+        || previousBlockState() == StatePyTripleSingle) {
+        const QChar quote = previousBlockState() == StatePyTripleDouble ? u'"' : u'\'';
+        qsizetype end = i;
+        while (!tripleAt(end, quote) && end < text.size()) {
+            ++end;
+        }
+        if (end >= text.size()) {
+            applyFormat(0, text.size(), Role::String);
+            setCurrentBlockState(previousBlockState());
+            return;
+        }
+        applyFormat(0, end + 3, Role::String);
+        i = end + 3;
+    }
+
+    while (i < text.size()) {
+        if (tripleAt(i, u'"') || tripleAt(i, u'\'')) {
+            const QChar quote = text.at(i);
+            qsizetype end = i + 3;
+            while (!tripleAt(end, quote) && end < text.size()) {
+                ++end;
+            }
+            if (end >= text.size()) {
+                applyFormat(i, text.size() - i, Role::String);
+                setCurrentBlockState(quote == u'"' ? StatePyTripleDouble
+                                                   : StatePyTripleSingle);
+                return;
+            }
+            applyFormat(i, end + 3 - i, Role::String);
+            i = end + 3;
+            continue;
+        }
+        const QChar ch = text.at(i);
+        if (ch == u'#' || ch == u'"' || ch == u'\'') {
+            const int start = i++;
+            if (ch == u'#') {
+                applyFormat(start, text.size() - start, Role::Comment);
+                break;
+            }
+            while (i < text.size()) {
+                if (text.at(i) == u'\\') {
+                    i += 2;
+                    continue;
+                }
+                if (text.at(i) == ch) {
+                    ++i;
+                    break;
+                }
+                ++i;
+            }
+            applyFormat(start, i - start, Role::String);
+            continue;
+        }
+        ++i;
+    }
+}
+
+void CodeHighlighter::highlightXmlLexer(const QString &text)
+{
+    static const QString closeComment = QStringLiteral("-->");
+    auto startsOpenComment = [&text](qsizetype index) {
+        return index + 3 < text.size() && text.at(index) == u'<'
+               && text.at(index + 1) == u'!' && text.at(index + 2) == u'-'
+               && text.at(index + 3) == u'-';
+    };
+
+    qsizetype i = 0;
+    if (previousBlockState() == StateXmlComment) {
+        const qsizetype end = text.indexOf(closeComment);
+        if (end < 0) {
+            applyFormat(0, text.size(), Role::Comment);
+            setCurrentBlockState(StateXmlComment);
+            return;
+        }
+        applyFormat(0, end + closeComment.size(), Role::Comment);
+        i = end + closeComment.size();
+    }
+
+    while (i < text.size()) {
+        if (startsOpenComment(i)) {
+            const qsizetype end = text.indexOf(closeComment, i + 4);
+            if (end < 0) {
+                applyFormat(i, text.size() - i, Role::Comment);
+                setCurrentBlockState(StateXmlComment);
+                return;
+            }
+            applyFormat(i, end + closeComment.size() - i, Role::Comment);
+            i = end + closeComment.size();
+            continue;
+        }
+        if (text.at(i) == u'"' || text.at(i) == u'\'') {
+            const QChar quote = text.at(i);
+            const int start = i++;
+            while (i < text.size() && text.at(i) != quote) {
+                ++i;
+            }
+            if (i < text.size()) {
+                ++i;
+            }
+            applyFormat(start, i - start, Role::String);
+            continue;
+        }
+        ++i;
+    }
+}
+
+void CodeHighlighter::highlightMarkdown(const QString &text)
+{
+    static const QRegularExpression fenceOpenBacktick(
+        QStringLiteral(R"re(^\s{0,3}`{3,})re"));
+    static const QRegularExpression fenceOpenTilde(
+        QStringLiteral(R"re(^\s{0,3}~{3,})re"));
+    static const QRegularExpression fenceCloseBacktick(
+        QStringLiteral(R"re(^\s{0,3}`{3,}\s*$)re"));
+    static const QRegularExpression fenceCloseTilde(
+        QStringLiteral(R"re(^\s{0,3}~{3,}\s*$)re"));
+
+    if (previousBlockState() == StateMdFenceBacktick) {
+        if (fenceCloseBacktick.match(text).hasMatch()) {
+            applyFormat(0, text.size(), Role::CodeSpan);
+            setCurrentBlockState(StateNone);
+        } else {
+            setCurrentBlockState(StateMdFenceBacktick);
+        }
+        return;
+    }
+    if (previousBlockState() == StateMdFenceTilde) {
+        if (fenceCloseTilde.match(text).hasMatch()) {
+            applyFormat(0, text.size(), Role::CodeSpan);
+            setCurrentBlockState(StateNone);
+        } else {
+            setCurrentBlockState(StateMdFenceTilde);
+        }
+        return;
+    }
+    if (fenceOpenBacktick.match(text).hasMatch()) {
+        applyFormat(0, text.size(), Role::CodeSpan);
+        setCurrentBlockState(StateMdFenceBacktick);
+        return;
+    }
+    if (fenceOpenTilde.match(text).hasMatch()) {
+        applyFormat(0, text.size(), Role::CodeSpan);
+        setCurrentBlockState(StateMdFenceTilde);
+        return;
+    }
+    applyRules(text);
+}
+
+void CodeHighlighter::highlightBlock(const QString &text)
+{
+    // Guard against minified JSON/JS or huge single-line blobs, but preserve
+    // any multi-line block state so a long line inside a comment does not
+    // terminate the comment prematurely.
+    if (text.size() > kMaxHighlightedLineLength) {
+        setCurrentBlockState(previousBlockState() < 0 ? StateNone
+                                                      : previousBlockState());
+        return;
+    }
+    setCurrentBlockState(StateNone);
+    if (!m_enabled || m_rules.isEmpty()) {
+        return;
+    }
+
+    const QString id = m_language;
+    if (id == u"cpp" || id == u"h" || id == u"cs" || id == u"rs"
+        || id == u"go" || id == u"java") {
+        applyRules(text);
+        highlightCStyle(text, true, QStringLiteral("//"), true, false,
+                        id == u"cpp" || id == u"h");
+    } else if (id == u"js" || id == u"ts" || id == u"qml" || id == u"css") {
+        applyRules(text);
+        highlightCStyle(text, true, QStringLiteral("//"), true, id != u"css");
+    } else if (id == u"sql") {
+        applyRules(text);
+        highlightCStyle(text, true, QStringLiteral("--"));
+    } else if (id == u"pro") {
+        applyRules(text);
+        highlightCStyle(text, false, QStringLiteral("#"));
+    } else if (id == u"cmake" || id == u"sh" || id == u"ps1") {
+        applyRules(text);
+        highlightHashComments(text);
+    } else if (id == u"yaml") {
+        applyRules(text);
+        highlightHashComments(text);
+    } else if (id == u"ini") {
+        applyRules(text);
+        highlightIniComments(text);
+    } else if (id == u"py") {
+        applyRules(text);
+        highlightPythonLexer(text);
+    } else if (id == u"xml" || id == u"html") {
+        applyRules(text);
+        highlightXmlLexer(text);
+    } else if (id == u"md") {
+        highlightMarkdown(text);
+    } else {
+        applyRules(text);
+    }
+}
+```
+
+// File: src/ui/codehighlighter.h
+
+```h
+#pragma once
+
+#include <QColor>
+#include <QRegularExpression>
+#include <QSyntaxHighlighter>
+#include <QTextCharFormat>
+#include <QVector>
+
+class QTextDocument;
+
+class CodeHighlighter : public QSyntaxHighlighter {
+    Q_OBJECT
+
+public:
+    struct SyntaxColors {
+        QColor keyword;
+        QColor type;
+        QColor preprocessor;
+        QColor string;
+        QColor comment;
+        QColor number;
+        QColor function;
+        QColor attribute;
+        QColor heading;
+        QColor emphasis;
+        QColor codeSpan;
+    };
+
+    static SyntaxColors lightColors();
+    static SyntaxColors darkColors();
+
+    explicit CodeHighlighter(QTextDocument *parent = nullptr);
+
+    void setLanguage(const QString &languageId);
+    QString language() const { return m_language; }
+
+    void setDarkMode(bool dark);
+    bool isDarkMode() const { return m_darkMode; }
+
+    void setEnabled(bool enabled);
+    bool isEnabled() const { return m_enabled; }
+
+protected:
+    void highlightBlock(const QString &text) override;
+
+private:
+    enum class Role {
+        Keyword,
+        Type,
+        Preprocessor,
+        String,
+        Comment,
+        Number,
+        Function,
+        Attribute,
+        Heading,
+        Emphasis,
+        Strong,
+        CodeSpan,
+        Count
+    };
+
+    enum BlockState {
+        StateNone = 0,
+        StateCppComment = 1,
+        StatePyTripleDouble = 2,
+        StatePyTripleSingle = 3,
+        StateXmlComment = 4,
+        StateMdFenceBacktick = 5,
+        StateMdFenceTilde = 6
+    };
+
+    struct Rule {
+        QRegularExpression pattern;
+        Role role = Role::Keyword;
+        int captureGroup = 0;
+    };
+
+    void compileRules(const QString &languageId);
+    void addRule(const QString &pattern, Role role, int captureGroup = 0,
+                 QRegularExpression::PatternOptions options =
+                     QRegularExpression::NoPatternOption);
+    void updateFormats();
+    void applyRules(const QString &text);
+    void applyFormat(qsizetype start, qsizetype count, Role role);
+
+    void highlightCStyle(const QString &text, bool blockComments,
+                         const QString &lineComment,
+                         bool singleQuoteStrings = true,
+                         bool backtickStrings = false,
+                         bool digitSeparators = false);
+    void highlightHashComments(const QString &text);
+    void highlightIniComments(const QString &text);
+    void highlightPythonLexer(const QString &text);
+    void highlightXmlLexer(const QString &text);
+    void highlightMarkdown(const QString &text);
+
+    QString m_language;
+    bool m_darkMode = false;
+    bool m_enabled = true;
+    QVector<Rule> m_rules;
+    QVector<QTextCharFormat> m_formats;
+};
+```
+
+// File: src/ui/filelistpane.cpp
 
 ```cpp
 #include "filelistpane.h"
@@ -3212,7 +4042,7 @@ void FileListPane::clearProbeCache()
 #include "filelistpane.moc"
 ```
 
-// File: src\ui\filelistpane.h
+// File: src/ui/filelistpane.h
 
 ```h
 #pragma once
@@ -3248,7 +4078,7 @@ private:
 };
 ```
 
-// File: src\ui\foldertreepane.cpp
+// File: src/ui/foldertreepane.cpp
 
 ```cpp
 #include "foldertreepane.h"
@@ -3361,7 +4191,7 @@ QString FolderTreePane::currentFolder() const
 }
 ```
 
-// File: src\ui\foldertreepane.h
+// File: src/ui/foldertreepane.h
 
 ```h
 #pragma once
@@ -3397,7 +4227,7 @@ private:
 };
 ```
 
-// File: src\ui\mainwindow.cpp
+// File: src/ui/mainwindow.cpp
 
 ```cpp
 #include "mainwindow.h"
@@ -3493,6 +4323,12 @@ MainWindow::MainWindow(QWidget *parent)
     navBar->addAction(QStringLiteral("Up"), this, &MainWindow::navigateUp);
     navBar->addAction(QStringLiteral("Refresh"), this, &MainWindow::refreshViews);
 
+    m_readOnlyAction = new QAction(QStringLiteral("Read-Only"), this);
+    m_readOnlyAction->setCheckable(true);
+    m_readOnlyAction->setChecked(true);
+    navBar->addAction(m_readOnlyAction);
+    connect(m_readOnlyAction, &QAction::toggled, this, &MainWindow::setReadOnly);
+
     m_pathEdit = new QLineEdit(navBar);
     m_pathEdit->setPlaceholderText(QStringLiteral("Folder path..."));
     m_pathEdit->setClearButtonEnabled(true);
@@ -3500,6 +4336,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     buildMenus();
 
+    connect(m_theme, &ThemeManager::modeChanged, this,
+            [this](ThemeManager::Mode) { m_editorPane->refreshTheme(); });
     connect(m_pathEdit, &QLineEdit::returnPressed, this,
             &MainWindow::onPathSubmitted);
     connect(m_treePane, &FolderTreePane::folderActivated,
@@ -3628,14 +4466,15 @@ void MainWindow::buildMenus()
     fileMenu->addAction(QStringLiteral("&Copy codetree.txt"), this,
                         [this]() { exportBundle(true); });
     fileMenu->addSeparator();
-    fileMenu->addAction(QStringLiteral("&Save File"), QKeySequence::Save,
-                        this, [this]() {
-                            QString error;
-                            if (!saveCurrentFile(&error)) {
-                                QMessageBox::warning(this, QStringLiteral("Save failed"),
-                                                     error);
-                            }
-                        });
+    m_saveAction = fileMenu->addAction(QStringLiteral("&Save File"),
+                                       QKeySequence::Save, this, [this]() {
+                                           QString error;
+                                           if (!saveCurrentFile(&error)) {
+                                               QMessageBox::warning(
+                                                   this, QStringLiteral("Save failed"),
+                                                   error);
+                                           }
+                                       });
     fileMenu->addAction(QStringLiteral("E&xit"), this, &QWidget::close);
 
     auto *viewMenu = menuBar()->addMenu(QStringLiteral("&View"));
@@ -3656,6 +4495,7 @@ void MainWindow::buildMenus()
                         QKeySequence(QStringLiteral("Ctrl+0")),
                         this, [this]() { setZoomPercent(100); });
     viewMenu->addSeparator();
+    viewMenu->addAction(m_readOnlyAction);
     viewMenu->addAction(m_summaryDock->toggleViewAction());
 
     auto *themeMenu = viewMenu->addMenu(QStringLiteral("&Theme"));
@@ -4009,10 +4849,20 @@ void MainWindow::setThemeMode(ThemeManager::Mode mode)
     m_theme->setMode(mode);
 }
 
+void MainWindow::setReadOnly(bool readOnly)
+{
+    m_editorPane->setReadOnly(readOnly);
+    if (m_saveAction) {
+        m_saveAction->setEnabled(!readOnly);
+    }
+    updateStatus();
+}
+
 void MainWindow::updateStatus()
 {
     const auto stats = m_selectionStats;
     const QString parts[] = {
+        m_editorPane->isReadOnly() ? QStringLiteral("RO") : QString(),
         QStringLiteral("Ln %1, Col %2")
             .arg(m_editorPane->cursorLine())
             .arg(m_editorPane->cursorColumn()),
@@ -4047,6 +4897,8 @@ void MainWindow::readSettings()
                          ? static_cast<ThemeManager::Mode>(savedTheme)
                          : ThemeManager::Mode::System);
     setZoomPercent(settings.value(QStringLiteral("zoom"), 100).toInt());
+    setReadOnly(settings.value(QStringLiteral("readOnly"), true).toBool());
+    m_readOnlyAction->setChecked(m_editorPane->isReadOnly());
     m_recentFolders = settings.value(QStringLiteral("recentFolders")).toStringList();
     populateRecentMenu();
     const QString lastRoot = settings.value(QStringLiteral("lastRoot")).toString();
@@ -4065,6 +4917,7 @@ void MainWindow::writeSettings()
     settings.setValue(QStringLiteral("splitterState"), m_splitter->saveState());
     settings.setValue(QStringLiteral("theme"), static_cast<int>(m_theme->mode()));
     settings.setValue(QStringLiteral("zoom"), m_editorPane->zoomPercent());
+    settings.setValue(QStringLiteral("readOnly"), m_editorPane->isReadOnly());
     settings.setValue(QStringLiteral("recentFolders"), m_recentFolders);
     settings.setValue(QStringLiteral("lastRoot"), m_root);
 }
@@ -4102,7 +4955,7 @@ void MainWindow::dropEvent(QDropEvent *event)
 }
 ```
 
-// File: src\ui\mainwindow.h
+// File: src/ui/mainwindow.h
 
 ```h
 #pragma once
@@ -4158,6 +5011,7 @@ private slots:
     void exportBundle(bool toClipboard);
     void setZoomPercent(int percent);
     void setThemeMode(ThemeManager::Mode mode);
+    void setReadOnly(bool readOnly);
 
 private:
     bool applyRoot(const QString &path, bool pushHistory = true);
@@ -4184,6 +5038,8 @@ private:
     QLineEdit *m_pathEdit = nullptr;
     QAction *m_backAction = nullptr;
     QAction *m_forwardAction = nullptr;
+    QAction *m_saveAction = nullptr;
+    QAction *m_readOnlyAction = nullptr;
     QMenu *m_recentMenu = nullptr;
     QProgressDialog *m_scanProgress = nullptr;
 
@@ -4197,7 +5053,7 @@ private:
 };
 ```
 
-// File: src\ui\selectionproxymodel.cpp
+// File: src/ui/selectionproxymodel.cpp
 
 ```cpp
 #include "selectionproxymodel.h"
@@ -4410,7 +5266,7 @@ void SelectionProxyModel::fetchMore(const QModelIndex &parent)
 }
 ```
 
-// File: src\ui\selectionproxymodel.h
+// File: src/ui/selectionproxymodel.h
 
 ```h
 #pragma once
@@ -4455,7 +5311,7 @@ private:
 };
 ```
 
-// File: src\ui\selectionsummarypane.cpp
+// File: src/ui/selectionsummarypane.cpp
 
 ```cpp
 #include "selectionsummarypane.h"
@@ -4573,7 +5429,7 @@ void SelectionSummaryPane::setStats(const FileSelectionModel::Stats &stats)
 #include "selectionsummarypane.moc"
 ```
 
-// File: src\ui\selectionsummarypane.h
+// File: src/ui/selectionsummarypane.h
 
 ```h
 #pragma once
@@ -4607,12 +5463,16 @@ private:
 };
 ```
 
-// File: src\ui\texteditorpane.cpp
+// File: src/ui/texteditorpane.cpp
 
 ```cpp
 #include "texteditorpane.h"
 
+#include "core/codetreeexporter.h"
+#include "ui/codehighlighter.h"
+
 #include <QDragEnterEvent>
+#include <QEvent>
 #include <QDropEvent>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -4620,6 +5480,7 @@ private:
 #include <QMimeData>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QPalette>
 #include <QPlainTextEdit>
 #include <QResizeEvent>
 #include <QStackedWidget>
@@ -4658,8 +5519,18 @@ public:
 
 signals:
     void zoomRequested(int steps);
+    void darkModeChanged(bool dark);
 
 protected:
+    void changeEvent(QEvent *event) override
+    {
+        QPlainTextEdit::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange
+            || event->type() == QEvent::ApplicationPaletteChange) {
+            emit darkModeChanged(palette().color(QPalette::Base).lightnessF() < 0.5);
+        }
+    }
+
     bool canInsertFromMimeData(const QMimeData *mime) const override
     {
         return !mime->hasUrls() && QPlainTextEdit::canInsertFromMimeData(mime);
@@ -4801,8 +5672,14 @@ TextEditorPane::TextEditorPane(QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(m_stack);
 
+    m_highlighter = new CodeHighlighter(m_editor->document());
+    m_highlighter->setDarkMode(
+        m_editor->palette().color(QPalette::Base).lightnessF() < 0.5);
+
     connect(static_cast<CodeEditor *>(m_editor), &CodeEditor::zoomRequested,
             this, &TextEditorPane::zoomDeltaRequested);
+    connect(static_cast<CodeEditor *>(m_editor), &CodeEditor::darkModeChanged,
+            m_highlighter, &CodeHighlighter::setDarkMode);
     connect(m_editor, &QPlainTextEdit::modificationChanged, this, [this](bool dirty) {
         emit dirtyChanged(dirty);
         emit statusChanged();
@@ -4824,6 +5701,10 @@ bool TextEditorPane::loadFile(const QString &filePath, QString *error)
     m_previewAvailable = false;
 
     if (doc.error.isEmpty() && !doc.binary && !doc.tooLarge) {
+        // Configure the highlighter before feeding the document so the text is
+        // highlighted exactly once; skip very large files to keep preview fast.
+        m_highlighter->setEnabled(doc.byteSize <= 4 * 1024 * 1024);
+        m_highlighter->setLanguage(CodeTreeExporter::fenceLanguage(filePath));
         m_editor->setPlainText(doc.text);
         m_editor->setDocumentTitle(filePath);
         m_editor->document()->setModified(false);
@@ -4859,6 +5740,15 @@ bool TextEditorPane::loadFile(const QString &filePath, QString *error)
 
 bool TextEditorPane::save(QString *error)
 {
+    if (error) {
+        error->clear();
+    }
+    if (m_editor->isReadOnly()) {
+        if (error) {
+            *error = QStringLiteral("Read-only mode — unlock editing before saving");
+        }
+        return false;
+    }
     if (!m_previewAvailable || m_filePath.isEmpty()) {
         if (error) {
             *error = QStringLiteral("No editable document loaded");
@@ -4888,6 +5778,7 @@ QString TextEditorPane::filePath() const { return m_filePath; }
 
 void TextEditorPane::clear()
 {
+    m_highlighter->setLanguage(QString());
     m_filePath.clear();
     m_byteSize = 0;
     m_previewAvailable = false;
@@ -4911,6 +5802,23 @@ void TextEditorPane::setZoomPercent(int percent)
 }
 
 int TextEditorPane::zoomPercent() const { return m_zoomPercent; }
+
+void TextEditorPane::setReadOnly(bool readOnly)
+{
+    m_editor->setReadOnly(readOnly);
+}
+
+bool TextEditorPane::isReadOnly() const
+{
+    return m_editor->isReadOnly();
+}
+
+void TextEditorPane::refreshTheme()
+{
+    m_highlighter->setDarkMode(
+        m_editor->palette().color(QPalette::Base).lightnessF() < 0.5);
+}
+
 QString TextEditorPane::encodingLabel() const
 {
     return m_previewAvailable ? TextFileIO::encodingLabel(m_encoding) : QString();
@@ -4929,7 +5837,7 @@ int TextEditorPane::cursorColumn() const
 #include "texteditorpane.moc"
 ```
 
-// File: src\ui\texteditorpane.h
+// File: src/ui/texteditorpane.h
 
 ```h
 #pragma once
@@ -4938,6 +5846,7 @@ int TextEditorPane::cursorColumn() const
 
 #include <QWidget>
 
+class CodeHighlighter;
 class QLabel;
 class QPlainTextEdit;
 class QStackedWidget;
@@ -4955,6 +5864,9 @@ public:
     void clear();
     void setZoomPercent(int percent);
     int zoomPercent() const;
+    void setReadOnly(bool readOnly);
+    bool isReadOnly() const;
+    void refreshTheme();
     bool isPreviewAvailable() const { return m_previewAvailable; }
 
     QString encodingLabel() const;
@@ -4973,6 +5885,7 @@ signals:
 private:
     QStackedWidget *m_stack = nullptr;
     QPlainTextEdit *m_editor = nullptr;
+    CodeHighlighter *m_highlighter = nullptr;
     QLabel *m_placeholder = nullptr;
     QString m_filePath;
     TextFileIO::Document m_document;

@@ -55,6 +55,7 @@ private:
         Attribute,
         Heading,
         Emphasis,
+        Strong,
         CodeSpan,
         Count
     };
@@ -65,7 +66,8 @@ private:
         StatePyTripleDouble = 2,
         StatePyTripleSingle = 3,
         StateXmlComment = 4,
-        StateMdFence = 5
+        StateMdFenceBacktick = 5,
+        StateMdFenceTilde = 6
     };
 
     struct Rule {
@@ -85,7 +87,8 @@ private:
     void highlightCStyle(const QString &text, bool blockComments,
                          const QString &lineComment,
                          bool singleQuoteStrings = true,
-                         bool backtickStrings = false);
+                         bool backtickStrings = false,
+                         bool digitSeparators = false);
     void highlightHashComments(const QString &text);
     void highlightIniComments(const QString &text);
     void highlightPythonLexer(const QString &text);

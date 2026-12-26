@@ -24,9 +24,10 @@ QString doubleQuotedString()
     return QStringLiteral(R"re("(?:\\.|[^"\\])*")re");
 }
 
-QString singleQuotedString()
+bool isAsciiHexDigit(QChar ch)
 {
-    return QStringLiteral(R"re('(?:\\.|[^'\\])*')re");
+    return (ch >= u'0' && ch <= u'9') || (ch >= u'a' && ch <= u'f')
+        || (ch >= u'A' && ch <= u'F');
 }
 
 } // namespace
@@ -100,9 +101,7 @@ void CodeHighlighter::setEnabled(bool enabled)
         return;
     }
     m_enabled = enabled;
-    if (enabled) {
-        rehighlight();
-    }
+    rehighlight();
 }
 
 void CodeHighlighter::updateFormats()
@@ -131,6 +130,7 @@ void CodeHighlighter::updateFormats()
     set(Role::Attribute, c.attribute);
     set(Role::Heading, c.heading, true);
     set(Role::Emphasis, c.emphasis, false, true);
+    set(Role::Strong, c.emphasis, true);
     set(Role::CodeSpan, c.codeSpan);
 }
 
@@ -152,6 +152,8 @@ void CodeHighlighter::compileRules(const QString &languageId)
     }
 
     if (languageId == u"cpp" || languageId == u"h") {
+        addRule(QStringLiteral(R"re(\b([A-Za-z_]\w*)\s*(?=\())re"),
+               Role::Function, 1);
         addRule(wordPattern("alignas alignof and and_eq asm auto bool break case "
                             "catch char char8_t char16_t char32_t class compl "
                             "const consteval constexpr constinit const_cast "
@@ -173,13 +175,13 @@ void CodeHighlighter::compileRules(const QString &languageId)
         addRule(QStringLiteral(R"re(\b(?:Q_OBJECT|Q_PROPERTY|Q_ENUM|Q_INVOKABLE|Q_SLOTS|Q_SIGNALS|Q_EMIT|signals|slots|emit)\b|\[\[[^\]]+\]\])re"),
                Role::Attribute);
         addRule(numberPattern(), Role::Number);
-        addRule(QStringLiteral(R"re(\b([A-Za-z_]\w*)\s*(?=\())re"),
-               Role::Function, 1);
         return;
     }
 
     if (languageId == u"cs" || languageId == u"rs" || languageId == u"go"
         || languageId == u"java") {
+        addRule(QStringLiteral(R"re(\b([A-Za-z_]\w*)\s*(?=\())re"),
+               Role::Function, 1);
         if (languageId == u"cs") {
             addRule(wordPattern("abstract as base bool break byte case catch char "
                                 "checked class const continue decimal default "
@@ -225,8 +227,6 @@ void CodeHighlighter::compileRules(const QString &languageId)
                    Role::Keyword);
         }
         addRule(numberPattern(), Role::Number);
-        addRule(QStringLiteral(R"re(\b([A-Za-z_]\w*)\s*(?=\())re"),
-               Role::Function, 1);
         return;
     }
 
@@ -240,12 +240,12 @@ void CodeHighlighter::compileRules(const QString &languageId)
     }
 
     if (languageId == u"json") {
-        addRule(doubleQuotedString(), Role::String);
-        addRule(QStringLiteral(R"re("(?:\\.|[^"\\])*"(?=\s*:))re"),
-               Role::Attribute);
         addRule(QStringLiteral(R"re(\b-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?\b)re"),
                Role::Number);
         addRule(wordPattern("true false null"), Role::Keyword);
+        addRule(doubleQuotedString(), Role::String);
+        addRule(QStringLiteral(R"re("(?:\\.|[^"\\])*"(?=\s*:))re"),
+               Role::Attribute);
         return;
     }
 
@@ -326,6 +326,8 @@ void CodeHighlighter::compileRules(const QString &languageId)
     }
 
     if (languageId == u"js" || languageId == u"ts" || languageId == u"qml") {
+        addRule(QStringLiteral(R"re(\b([A-Za-z_$][\w$]*)\s*(?=\())re"),
+               Role::Function, 1);
         addRule(wordPattern("break case catch class const continue debugger "
                             "default delete do else enum export extends false "
                             "finally for function if import in instanceof let "
@@ -336,8 +338,6 @@ void CodeHighlighter::compileRules(const QString &languageId)
                             "Component Item"),
                Role::Keyword);
         addRule(numberPattern(), Role::Number);
-        addRule(QStringLiteral(R"re(\b([A-Za-z_$][\w$]*)\s*(?=\())re"),
-               Role::Function, 1);
         return;
     }
 
@@ -393,10 +393,10 @@ void CodeHighlighter::compileRules(const QString &languageId)
                Role::Heading);
         addRule(QStringLiteral(R"re(\[[^\]\n]+\]\([^)\n]*\))re"),
                Role::Attribute);
-        addRule(QStringLiteral(R"re(\*\*[^*\n]+\*\*|__[^_\n]+__)re"),
-               Role::Emphasis);
         addRule(QStringLiteral(R"re(\*[^*\n]+\*|_[^_\n]+_)re"),
                Role::Emphasis);
+        addRule(QStringLiteral(R"re(\*\*[^*\n]+\*\*|__[^_\n]+__)re"),
+               Role::Strong);
         addRule(QStringLiteral(R"re(`[^`\n]+`)re"), Role::CodeSpan);
     }
 }
@@ -428,7 +428,8 @@ void CodeHighlighter::applyRules(const QString &text)
 void CodeHighlighter::highlightCStyle(const QString &text, bool blockComments,
                                       const QString &lineComment,
                                       bool singleQuoteStrings,
-                                      bool backtickStrings)
+                                      bool backtickStrings,
+                                      bool digitSeparators)
 {
     const QChar line0 = lineComment.isEmpty() ? QChar() : lineComment.at(0);
     const QChar line1 = lineComment.size() > 1 ? lineComment.at(1) : QChar();
@@ -449,6 +450,15 @@ void CodeHighlighter::highlightCStyle(const QString &text, bool blockComments,
         const QChar ch = text.at(i);
         if (ch == u'"' || (singleQuoteStrings && ch == u'\'')
             || (backtickStrings && ch == u'`')) {
+            // C++14 digit separators: 1'000'000 — a quote surrounded by hex
+            // digits is not a string literal.
+            if (singleQuoteStrings && ch == u'\'' && digitSeparators
+                && i > 0 && i + 1 < text.size()
+                && isAsciiHexDigit(text.at(i - 1))
+                && isAsciiHexDigit(text.at(i + 1))) {
+                ++i;
+                continue;
+            }
             const int start = i++;
             while (i < text.size()) {
                 if (text.at(i) == u'\\') {
@@ -661,23 +671,41 @@ void CodeHighlighter::highlightXmlLexer(const QString &text)
 
 void CodeHighlighter::highlightMarkdown(const QString &text)
 {
-    static const QRegularExpression fenceOpen(
-        QStringLiteral(R"re(^\s{0,3}(?:`{3,}|~{3,}))re"));
-    static const QRegularExpression fenceClose(
-        QStringLiteral(R"re(^\s{0,3}(?:`{3,}|~{3,})\s*$)re"));
+    static const QRegularExpression fenceOpenBacktick(
+        QStringLiteral(R"re(^\s{0,3}`{3,})re"));
+    static const QRegularExpression fenceOpenTilde(
+        QStringLiteral(R"re(^\s{0,3}~{3,})re"));
+    static const QRegularExpression fenceCloseBacktick(
+        QStringLiteral(R"re(^\s{0,3}`{3,}\s*$)re"));
+    static const QRegularExpression fenceCloseTilde(
+        QStringLiteral(R"re(^\s{0,3}~{3,}\s*$)re"));
 
-    if (previousBlockState() == StateMdFence) {
-        if (fenceClose.match(text).hasMatch()) {
+    if (previousBlockState() == StateMdFenceBacktick) {
+        if (fenceCloseBacktick.match(text).hasMatch()) {
             applyFormat(0, text.size(), Role::CodeSpan);
             setCurrentBlockState(StateNone);
         } else {
-            setCurrentBlockState(StateMdFence);
+            setCurrentBlockState(StateMdFenceBacktick);
         }
         return;
     }
-    if (fenceOpen.match(text).hasMatch()) {
+    if (previousBlockState() == StateMdFenceTilde) {
+        if (fenceCloseTilde.match(text).hasMatch()) {
+            applyFormat(0, text.size(), Role::CodeSpan);
+            setCurrentBlockState(StateNone);
+        } else {
+            setCurrentBlockState(StateMdFenceTilde);
+        }
+        return;
+    }
+    if (fenceOpenBacktick.match(text).hasMatch()) {
         applyFormat(0, text.size(), Role::CodeSpan);
-        setCurrentBlockState(StateMdFence);
+        setCurrentBlockState(StateMdFenceBacktick);
+        return;
+    }
+    if (fenceOpenTilde.match(text).hasMatch()) {
+        applyFormat(0, text.size(), Role::CodeSpan);
+        setCurrentBlockState(StateMdFenceTilde);
         return;
     }
     applyRules(text);
@@ -685,10 +713,16 @@ void CodeHighlighter::highlightMarkdown(const QString &text)
 
 void CodeHighlighter::highlightBlock(const QString &text)
 {
+    // Guard against minified JSON/JS or huge single-line blobs, but preserve
+    // any multi-line block state so a long line inside a comment does not
+    // terminate the comment prematurely.
+    if (text.size() > kMaxHighlightedLineLength) {
+        setCurrentBlockState(previousBlockState() < 0 ? StateNone
+                                                      : previousBlockState());
+        return;
+    }
     setCurrentBlockState(StateNone);
-    // Guard against minified JSON/JS or huge single-line blobs.
-    if (!m_enabled || text.size() > kMaxHighlightedLineLength
-        || m_rules.isEmpty()) {
+    if (!m_enabled || m_rules.isEmpty()) {
         return;
     }
 
@@ -696,7 +730,8 @@ void CodeHighlighter::highlightBlock(const QString &text)
     if (id == u"cpp" || id == u"h" || id == u"cs" || id == u"rs"
         || id == u"go" || id == u"java") {
         applyRules(text);
-        highlightCStyle(text, true, QStringLiteral("//"));
+        highlightCStyle(text, true, QStringLiteral("//"), true, false,
+                        id == u"cpp" || id == u"h");
     } else if (id == u"js" || id == u"ts" || id == u"qml" || id == u"css") {
         applyRules(text);
         highlightCStyle(text, true, QStringLiteral("//"), true, id != u"css");
