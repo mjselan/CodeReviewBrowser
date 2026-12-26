@@ -253,7 +253,11 @@ bool TextEditorPane::save(QString *error)
         }
         return false;
     }
-    if (!TextFileIO::save(m_document, m_editor->toPlainText(), error)) {
+    // toPlainText() turns non-breaking spaces into ordinary spaces, which
+    // would silently rewrite the file. toRawText() keeps them.
+    QString text = m_editor->document()->toRawText();
+    text.replace(QChar::ParagraphSeparator, u'\n');
+    if (!TextFileIO::save(m_document, text, error)) {
         return false;
     }
     m_editor->document()->setModified(false);

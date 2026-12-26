@@ -73,26 +73,24 @@ SelectionSummaryPane::SelectionSummaryPane(QWidget *parent)
     layout->addWidget(m_totals);
     layout->addLayout(buttons);
 
-    connect(removeButton, &QPushButton::clicked, this, [this]() {
-        if (m_list->currentItem()) {
-            emit removeRequested(m_list->currentItem()->text());
+    const auto removeSelected = [this]() {
+        // Copy the paths first: each removal rebuilds the list.
+        QStringList paths;
+        for (const QListWidgetItem *item : m_list->selectedItems()) {
+            paths.append(item->text());
         }
-    });
+        for (const QString &path : paths) {
+            emit removeRequested(path);
+        }
+    };
+    connect(removeButton, &QPushButton::clicked, this, removeSelected);
     connect(clearButton, &QPushButton::clicked, this, &SelectionSummaryPane::clearRequested);
     connect(saveButton, &QPushButton::clicked, this, &SelectionSummaryPane::saveRequested);
     connect(loadButton, &QPushButton::clicked, this, &SelectionSummaryPane::loadRequested);
     connect(static_cast<SummaryListWidget *>(m_list), &SummaryListWidget::removeCurrent,
-            this, [this]() {
-                if (m_list->currentItem()) {
-                    emit removeRequested(m_list->currentItem()->text());
-                }
-            });
+            this, removeSelected);
     connect(static_cast<SummaryListWidget *>(m_list), &SummaryListWidget::contextRemove,
-            this, [this]() {
-                if (m_list->currentItem()) {
-                    emit removeRequested(m_list->currentItem()->text());
-                }
-            });
+            this, removeSelected);
 }
 
 void SelectionSummaryPane::setSelectionModel(FileSelectionModel *selection)

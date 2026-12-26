@@ -14,18 +14,19 @@ class FolderScanWorker : public QObject {
 public:
     explicit FolderScanWorker(QObject *parent = nullptr) : QObject(parent) {}
 
-    void cancel() { m_cancel.store(true, std::memory_order_relaxed); }
+    // Called from the UI thread. Any scan with a different id stops; 0 stops all.
+    void setWanted(quint64 id) { m_wanted.store(id, std::memory_order_relaxed); }
 
 public slots:
     void scan(const QString &root, const QString &absoluteDir,
-              const QString &relativeDir, bool applyCheck, bool checked);
+              const QString &relativeDir, bool applyCheck, bool checked, quint64 id);
 
 signals:
     void progress(int percent);
     void finished(const QString &absoluteDir, const QString &relativeDir,
                   const QStringList &files, bool applyCheck, bool checked,
-                  bool canceled);
+                  bool canceled, quint64 id);
 
 private:
-    std::atomic<bool> m_cancel{false};
+    std::atomic<quint64> m_wanted{0};
 };

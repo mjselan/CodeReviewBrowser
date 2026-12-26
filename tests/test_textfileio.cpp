@@ -189,6 +189,23 @@ private slots:
         QCOMPARE(probeFile(path).kind, FileKind::Text);
     }
 
+    void rejectsDamagedBomSequences()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("damaged.txt"));
+        // UTF-16 LE BOM followed by an odd number of bytes.
+        const QByteArray bytes = QByteArray::fromHex("fffe610062");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+
+        const Document doc = load(path);
+        QVERIFY(!doc.error.isEmpty());
+        QVERIFY(doc.text.isEmpty());
+    }
+
     void labelsAndCounts()
     {
         QCOMPARE(encodingLabel(Encoding::Utf8Bom), QStringLiteral("UTF-8 BOM"));

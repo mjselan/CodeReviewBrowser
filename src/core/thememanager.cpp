@@ -23,8 +23,6 @@ void ThemeManager::setMode(Mode mode)
 
 void ThemeManager::apply() const
 {
-    QPalette palette = qApp->style()->standardPalette();
-
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     auto *hints = QGuiApplication::styleHints();
     switch (m_mode) {
@@ -39,6 +37,7 @@ void ThemeManager::apply() const
         break;
     }
 #else
+    QPalette palette = qApp->style()->standardPalette();
     // Qt < 6.8 has no styleHints()->setColorScheme(); apply a palette-based
     // fallback for explicit Dark/Light while System keeps the OS palette.
     if (m_mode == Mode::Dark) {
@@ -63,6 +62,6 @@ void ThemeManager::apply() const
         palette.setColor(QPalette::Highlight, QColor(38, 96, 186));
         palette.setColor(QPalette::HighlightedText, Qt::white);
     }
-#endif
     qApp->setPalette(palette);
+#endif
 }

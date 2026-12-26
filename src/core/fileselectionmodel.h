@@ -50,7 +50,7 @@ signals:
 private slots:
     void onScanFinished(const QString &absoluteDir, const QString &relativeDir,
                         const QStringList &files, bool applyCheck,
-                        bool checked, bool canceled);
+                        bool checked, bool canceled, quint64 id);
 
 private:
     struct ScanRequest {
@@ -90,4 +90,6 @@ private:
     QVector<ScanRequest> m_queue;
     ScanRequest m_inFlight;
     bool m_scanRunning = false;
+    quint64 m_lastId = 0;
+    quint64 m_activeId = 0; // results with any other id are stale
 };

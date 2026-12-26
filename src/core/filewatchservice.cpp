@@ -22,9 +22,19 @@ FileWatchService::FileWatchService(QObject *parent)
 
     connect(m_watcher, &QFileSystemWatcher::directoryChanged,
             this, [this](const QString &dir) {
+                // Forget removed folders so recreated ones get watched again.
+                m_watchedDirs.removeIf([this](const QString &watched) {
+                    if (QFileInfo(watched).isDir()) {
+                        return false;
+                    }
+                    m_watcher->removePath(watched);
+                    return true;
+                });
                 int budget = kMaxWatchedDirs - m_watchedDirs.size();
-                if (budget > 0) {
-                    addDirectoryTree(dir, budget);
+                const QDir changed(dir);
+                for (const QString &child :
+                     changed.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                    addDirectoryTree(changed.filePath(child), budget);
                 }
                 m_dirDebounce->start();
             });

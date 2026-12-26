@@ -19,17 +19,15 @@ bool pathLess(const QString &lhs, const QString &rhs)
 
 void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
                             const QString &relativeDir, bool applyCheck,
-                            bool checked)
+                            bool checked, quint64 id)
 {
-    m_cancel.store(false, std::memory_order_relaxed);
-
     QStringList allFiles;
     QDirIterator countIt(absoluteDir,
                          QDir::Files | QDir::NoDotAndDotDot,
                          QDirIterator::Subdirectories);
     while (countIt.hasNext()) {
-        if (m_cancel.load(std::memory_order_relaxed)) {
-            emit finished(absoluteDir, relativeDir, {}, applyCheck, checked, true);
+        if (m_wanted.load(std::memory_order_relaxed) != id) {
+            emit finished(absoluteDir, relativeDir, {}, applyCheck, checked, true, id);
             return;
         }
         countIt.next();
@@ -39,8 +37,8 @@ void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
     const int total = allFiles.size();
     QStringList eligible;
     for (int i = 0; i < total; ++i) {
-        if (m_cancel.load(std::memory_order_relaxed)) {
-            emit finished(absoluteDir, relativeDir, {}, applyCheck, checked, true);
+        if (m_wanted.load(std::memory_order_relaxed) != id) {
+            emit finished(absoluteDir, relativeDir, {}, applyCheck, checked, true, id);
             return;
         }
         if (TextFileIO::probeFile(allFiles[i]).kind == TextFileIO::FileKind::Text) {
@@ -54,5 +52,5 @@ void FolderScanWorker::scan(const QString &root, const QString &absoluteDir,
         }
     }
     std::sort(eligible.begin(), eligible.end(), pathLess);
-    emit finished(absoluteDir, relativeDir, eligible, applyCheck, checked, false);
+    emit finished(absoluteDir, relativeDir, eligible, applyCheck, checked, false, id);
 }

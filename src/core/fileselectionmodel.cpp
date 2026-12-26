@@ -219,10 +219,14 @@ void FileSelectionModel::enqueueScan(const ScanRequest &incoming)
 
     if (m_scanRunning) {
         if (request.interactive) {
-            // A user action supersedes the current passive (or older
-            // interactive) scan; passive paint requests never cancel it.
-            m_worker->cancel();
-            m_queue.prepend(request);
+            // A user action supersedes a passive scan, but never another
+            // user action, which would otherwise be silently dropped.
+            if (!m_inFlight.interactive) {
+                m_worker->setWanted(0);
+                m_queue.prepend(request);
+            } else {
+                m_queue.append(request);
+            }
         } else {
             if (m_queue.size() > 64) {
                 m_queue.removeLast();
@@ -235,13 +239,16 @@ void FileSelectionModel::enqueueScan(const ScanRequest &incoming)
     m_inFlight = request;
     m_scanRunning = true;
     emit scanStarted(request.dir, request.interactive);
+    m_activeId = ++m_lastId;
+    m_worker->setWanted(m_activeId);
     QMetaObject::invokeMethod(
         m_worker, "scan", Qt::QueuedConnection,
         Q_ARG(QString, m_root),
         Q_ARG(QString, QDir(m_root).absoluteFilePath(request.dir)),
         Q_ARG(QString, request.dir),
         Q_ARG(bool, request.interactive),
-        Q_ARG(bool, request.checked));
+        Q_ARG(bool, request.checked),
+        Q_ARG(quint64, m_activeId));
 }
 
 void FileSelectionModel::startNextScan()
@@ -264,21 +271,27 @@ void FileSelectionModel::startNextScan()
     m_inFlight = next;
     m_scanRunning = true;
     emit scanStarted(next.dir, next.interactive);
+    m_activeId = ++m_lastId;
+    m_worker->setWanted(m_activeId);
     QMetaObject::invokeMethod(
         m_worker, "scan", Qt::QueuedConnection,
         Q_ARG(QString, m_root),
         Q_ARG(QString, QDir(m_root).absoluteFilePath(next.dir)),
         Q_ARG(QString, next.dir),
         Q_ARG(bool, next.interactive),
-        Q_ARG(bool, next.checked));
+        Q_ARG(bool, next.checked),
+        Q_ARG(quint64, m_activeId));
 }
 
 void FileSelectionModel::onScanFinished(const QString &absoluteDir,
                                         const QString &relativeDir,
                                         const QStringList &files,
                                         bool applyCheck, bool checked,
-                                        bool canceled)
+                                        bool canceled, quint64 id)
 {
+    if (id != m_activeId) {
+        return; // canceled, or left over from a previous root
+    }
     // Keep m_scanRunning true while emitting signals so re-entrant paint
     // requests enqueue instead of starting a second worker scan.
     m_scanRunning = true;
@@ -361,17 +374,31 @@ void FileSelectionModel::cancelPendingScan()
     m_queue.clear();
     m_inFlight = {};
     m_scanRunning = false;
+    m_activeId = 0;
     if (m_worker) {
-        m_worker->cancel();
+        m_worker->setWanted(0);
     }
 }
 
 void FileSelectionModel::invalidateCache()
 {
+    // A change on disk must not discard folder checks the user asked for.
+    QVector<ScanRequest> pending;
+    if (m_scanRunning && m_inFlight.interactive) {
+        pending.append(m_inFlight);
+    }
+    for (const ScanRequest &queued : m_queue) {
+        if (queued.interactive) {
+            pending.append(queued);
+        }
+    }
     cancelPendingScan();
     m_eligibleCache.clear();
     m_stateCache.clear();
     m_statCache.clear();
+    for (const ScanRequest &request : pending) {
+        enqueueScan(request);
+    }
     emit folderStatesChanged();
 }
 

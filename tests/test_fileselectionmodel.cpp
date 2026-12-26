@@ -92,6 +92,18 @@ private slots:
         QVERIFY(!m_model.isFileChecked(QStringLiteral("batch1/file0.txt")));
     }
 
+    void invalidateCacheKeepsInteractiveCheck()
+    {
+        QVERIFY(QDir().mkpath(m_dir.filePath(QStringLiteral("cachejob"))));
+        for (int f = 0; f < 200; ++f) {
+            write(QStringLiteral("cachejob/file%1.txt").arg(f), "text\n");
+        }
+        m_model.setFolderChecked(QStringLiteral("cachejob"), true);
+        m_model.invalidateCache();
+        QTRY_COMPARE(m_model.selectedFiles().size(), 200);
+        QCOMPARE(m_model.folderCheckState(QStringLiteral("cachejob")), Qt::Checked);
+    }
+
     void manifestRoundTrip()
     {
         m_model.setFolderChecked(QStringLiteral("src"), true);

@@ -318,20 +318,24 @@ Document load(const QString &filePath, qint64 maxTextBytes)
     }
 
     doc.encoding = detectEncoding(data);
+    bool damaged = false;
     switch (doc.encoding) {
     case Encoding::Utf8Bom: {
         QStringDecoder decoder(QStringConverter::Utf8);
         doc.text = decoder.decode(data.sliced(3));
+        damaged = decoder.hasError();
         break;
     }
     case Encoding::Utf16LeBom: {
         QStringDecoder decoder(QStringConverter::Utf16LE);
         doc.text = decoder.decode(data.sliced(2));
+        damaged = decoder.hasError() || data.size() % 2 != 0;
         break;
     }
     case Encoding::Utf16BeBom: {
         QStringDecoder decoder(QStringConverter::Utf16BE);
         doc.text = decoder.decode(data.sliced(2));
+        damaged = decoder.hasError() || data.size() % 2 != 0;
         break;
     }
     case Encoding::Latin1:
@@ -342,6 +346,13 @@ Document load(const QString &filePath, qint64 maxTextBytes)
         doc.text = decoder.decode(data);
         break;
     }
+    }
+
+    if (damaged) {
+        // Saving replacement characters would destroy the original bytes.
+        doc.text.clear();
+        doc.error = QStringLiteral("Invalid byte sequence for the file's BOM");
+        return doc;
     }
 
     doc.lineEnding = detectLineEnding(doc.text);

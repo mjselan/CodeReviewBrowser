@@ -492,8 +492,10 @@ bool MainWindow::promptSaveIfDirty()
 bool MainWindow::saveCurrentFile(QString *error)
 {
     const QString path = m_currentFile;
-    m_watcher->suppressPath(path);
     const bool ok = m_editorPane->save(error);
+    if (ok) {
+        m_watcher->suppressPath(path); // the event arrives later
+    }
     m_watcher->watchFile(path);
     return ok;
 }
@@ -538,6 +540,10 @@ void MainWindow::exportBundle(bool toClipboard)
     if (m_root.isEmpty() || m_selection->selectedFiles().isEmpty()) {
         QMessageBox::information(this, QStringLiteral("Export codetree.txt"),
                                  QStringLiteral("No files are selected for export."));
+        return;
+    }
+    // The export reads from disk, so offer to save editor changes first.
+    if (!promptSaveIfDirty()) {
         return;
     }
     CodeTreeExporter::Result result;
