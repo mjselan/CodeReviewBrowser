@@ -14,7 +14,7 @@ FolderTreePane::FolderTreePane(QWidget *parent)
     // Empty rootPath shows "My Computer" (all drives) on Windows and the
     // filesystem root on Unix; the opened project root is expanded/selected
     // inside that tree instead of replacing its top level.
-    m_model->setFilter(QDir::Dirs | QDir::Drives | QDir::NoDotAndDotDot);
+    m_model->setFilter(QDir::Dirs | QDir::Drives | QDir::NoDotAndDotDot | QDir::Hidden);
     m_model->setRootPath(QString());
     m_proxy->setSourceModel(m_model);
     setModel(m_proxy);

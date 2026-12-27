@@ -58,7 +58,7 @@ FileListPane::FileListPane(QWidget *parent)
       m_model(new QFileSystemModel(this)),
       m_proxy(new SelectionProxyModel(this))
 {
-    m_model->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot);
+    m_model->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
     m_proxy->setSourceModel(m_model);
     m_view->setModel(m_proxy);
     m_view->setSortingEnabled(true);
