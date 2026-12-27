@@ -97,6 +97,39 @@ private slots:
         QCOMPARE(pane.m_displayedFiles, model.selectedFiles());
     }
 
+    void setSelectionModelClearsStaleItems()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        {
+            QFile file(dir.filePath(QStringLiteral("a.txt")));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write("x\n") > 0);
+        }
+
+        SelectionSummaryPane pane;
+        FileSelectionModel model;
+        model.setAutoPersist(false);
+        model.setRoot(dir.path());
+        model.setFileChecked(QStringLiteral("a.txt"), true);
+
+        pane.setSelectionModel(&model);
+        pane.show();
+        QApplication::processEvents();
+        pane.setStats(model.stats());
+        QCOMPARE(pane.m_list->count(), 1);
+
+        // Switching to a new empty model must clear stale rows: a later
+        // setStats() must not early-return and leave them displayed.
+        FileSelectionModel emptyModel;
+        emptyModel.setAutoPersist(false);
+        pane.setSelectionModel(&emptyModel);
+        pane.setStats(FileSelectionModel::Stats{0, 0, 0});
+
+        QCOMPARE(pane.m_list->count(), 0);
+        QVERIFY(pane.m_displayedFiles.isEmpty());
+    }
+
     void setStatsAlwaysUpdatesTotals()
     {
         SelectionSummaryPane pane;

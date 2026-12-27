@@ -38,9 +38,7 @@ struct Node {
 
 bool nameLess(const std::unique_ptr<Node> &lhs, const std::unique_ptr<Node> &rhs)
 {
-    const int fold = QString::compare(lhs->name.toCaseFolded(),
-                                      rhs->name.toCaseFolded());
-    return fold != 0 ? fold < 0 : lhs->name < rhs->name;
+    return PathUtil::pathLess(lhs->name, rhs->name);
 }
 
 void sortChildren(Node &node)

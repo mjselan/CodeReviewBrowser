@@ -98,6 +98,7 @@ void SelectionSummaryPane::setSelectionModel(FileSelectionModel *selection)
 {
     m_selection = selection;
     m_displayedFiles.clear();
+    m_list->clear();
 }
 
 void SelectionSummaryPane::setStats(const FileSelectionModel::Stats &stats)
