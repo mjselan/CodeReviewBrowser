@@ -50,8 +50,8 @@ The operation reverses automatically on uninstall and on controller-script purge
 
 ### Windows CI and releases
 
-Every push and pull request builds the Windows installer on GitHub Actions
-(`build-test-windows` in `.github/workflows/ci.yml`: MSVC via
+Every push builds the Windows installer on GitHub Actions (pull requests do
+not trigger CI; `build-test-windows` in `.github/workflows/ci.yml`: MSVC via
 `ilammy/msvc-dev-cmd`, Qt via `install-qt-action`,
 Installer Framework via `aqtinstall`). Windows pins Qt **6.10.3** while Linux
 and macOS use 6.11.1: Qt 6.11+ ships the Windows repo in a per-arch split
