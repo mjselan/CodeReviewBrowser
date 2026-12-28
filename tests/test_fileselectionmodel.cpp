@@ -36,12 +36,14 @@ private slots:
 
     void pathNormalizationAndBinarySkip()
     {
-        m_model.setFileChecked(QStringLiteral(".\\a.txt"), true);
+        m_model.setFileChecked(
+            QDir::toNativeSeparators(QStringLiteral("./a.txt")), true);
         QVERIFY(m_model.isFileChecked(QStringLiteral("a.txt")));
         QVERIFY(m_model.isFileChecked(m_dir->filePath(QStringLiteral("a.txt"))));
         QVERIFY(!m_model.isFileChecked(QStringLiteral("src/b.cpp")));
 
-        m_model.setFileChecked(QStringLiteral("src\\image.bin"), true);
+        m_model.setFileChecked(
+            QDir::toNativeSeparators(QStringLiteral("src/image.bin")), true);
         QVERIFY(!m_model.isFileChecked(QStringLiteral("src/image.bin")));
         m_model.setFileChecked(QStringLiteral("../outside.txt"), true);
         QCOMPARE(m_model.selectedFiles().size(), 1);

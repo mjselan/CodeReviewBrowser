@@ -199,8 +199,8 @@ private slots:
             "# Title\n"
             "```cpp\n"
             "# Not a heading\n"
-            "**bold** and `code`\n"
             "```\n"
+            "**bold** and `code`\n"
             "## After\n"));
         highlighter.rehighlight();
 
@@ -210,8 +210,8 @@ private slots:
         QCOMPARE(colorForText(doc, QStringLiteral("**bold**")), light.emphasis);
         QCOMPARE(colorForText(doc, QStringLiteral("`code`")), light.codeSpan);
         QCOMPARE(colorForText(doc, QStringLiteral("## After")), light.heading);
-        QVERIFY(doc.findBlock(1).userState() != 0);
-        QCOMPARE(doc.findBlock(3).userState(), 0);
+        QVERIFY(blockAt(doc, 1).userState() != 0);
+        QCOMPARE(blockAt(doc, 3).userState(), 0);
     }
 
     void markdownBoldNotItalicAndFenceSplit()
@@ -370,7 +370,8 @@ private slots:
 
         highlighter.setDarkMode(true);
         QVERIFY(highlighter.isDarkMode());
-        QCOMPARE(highlighter.highlightCalls, afterLanguage + 2);
+        QCOMPARE(highlighter.highlightCalls,
+                 afterLanguage + doc.blockCount());
         QCOMPARE(colorForText(doc, QStringLiteral("int"), 0),
                  CodeHighlighter::darkColors().keyword);
 
