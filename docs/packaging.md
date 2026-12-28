@@ -151,6 +151,11 @@ QT_DIR=/path/to/Qt/6.11.1/macos ./Installer/MacOS/macdeploy.sh
 ./Installer/MacOS/make-installer.sh
 ```
 
+Both scripts are invoked as `./Installer/MacOS/*.sh` locally and by the
+release workflow, so they must stay executable (git mode `100755`). A
+`Permission denied` error means the mode was lost; restore it with
+`chmod +x Installer/MacOS/*.sh` and commit the mode change.
+
 That preset builds `arm64;x86_64` with a macOS 13.0 deployment target. The
 Qt 6.11 kit used for the release must itself contain both architectures. A
 release built only for x86_64 requires Rosetta 2 on Apple Silicon; Apple

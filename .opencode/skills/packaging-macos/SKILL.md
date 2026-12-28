@@ -60,6 +60,11 @@ permanent copy).
   after the tag are not included in a re-push. A tagged commit whose
   message contains `[skip ci]`/`[ci skip]` suppresses the tag-triggered
   workflow too, so tag a commit without it.
+- **Scripts must stay executable.** `Installer/MacOS/macdeploy.sh` and
+  `make-installer.sh` are run as `./Installer/MacOS/*.sh` locally and by
+  the tag-driven release workflow, so they must be committed with mode
+  `100755`. A `Permission denied` error means the mode was lost; restore it
+  with `chmod +x Installer/MacOS/*.sh` and commit the mode change.
 - **Bundle the runtime, not the OS:** the staged `.app` must run on
   a Mac with no Qt installed. Never ship a build-tree app whose
   `otool -L` still references build-machine/Homebrew paths - the
