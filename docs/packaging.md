@@ -62,7 +62,7 @@ Revisit a uniform Qt once that is fixed; the app itself only requires Qt 6.5+. T
 `windeploy.bat` calls `cmake` directly when `VSCMD_VER` is set, honors
 `QT_DIR` / `VC_REDIST_ROOT` overrides, and discovers the Visual Studio
 redist, `windeployqt`, and `binarycreator` instead of assuming fixed
-`C:\Qt` paths. The resulting `CodeReviewBrowser-<version>-offline.exe` is kept
+`C:\Qt` paths. The resulting `CodeReviewBrowser-<version>-windows-offline.exe` is kept
 as a CI artifact for 1 day; the permanent copy is the asset on the GitHub
 Release.
 
@@ -99,7 +99,7 @@ asset manually:
 
 ```powershell
 gh release upload v0.1.0 `
-  Installer/Windows/CodeReviewBrowser-0.1.0-offline.exe --clobber
+  Installer/Windows/CodeReviewBrowser-0.1.0-windows-offline.exe --clobber
 ```
 
 ## macOS: `macdeploy.sh` steps and formats
@@ -124,12 +124,12 @@ gh release upload v0.1.0 `
 * **Native drag-and-drop DMG (default)** — use `--dmg` or
   `INSTALLER_FORMAT=dmg`. It uses macOS's built-in `hdiutil` and `ditto`
   tools, with no Qt Installer Framework requirement, and produces
-  `Installer/MacOS/CodeReviewBrowser-<version>.dmg`. The disk image contains the
+  `Installer/MacOS/CodeReviewBrowser-<version>-macos.dmg`. The disk image contains the
   app and an `/Applications` symlink.
 * **Qt Installer Framework DMG (optional)** — use `--ifw` or
   `INSTALLER_FORMAT=ifw`. It requires Qt Installer Framework 4.x
   (`binarycreator`); the output is
-  `Installer/MacOS/CodeReviewBrowser-<version>-offline.dmg`. Set `IFW_BIN` if
+  `Installer/MacOS/CodeReviewBrowser-<version>-macos-offline.dmg`. Set `IFW_BIN` if
   `binarycreator` is not on `PATH` (the script prefers IFW 4.11; override
   with `IFW_VERSION`), and set `IFW_SIGN_IDENTITY` to sign the generated
   installer application with a Developer ID identity. Without that variable
@@ -177,7 +177,7 @@ generated DMG manually:
 brew install gh
 gh auth login
 gh release upload v0.1.0 \
-  Installer/MacOS/CodeReviewBrowser-0.1.0.dmg --clobber
+  Installer/MacOS/CodeReviewBrowser-0.1.0-macos.dmg --clobber
 ```
 
 The universal build avoids requiring Rosetta 2 on Apple Silicon. Its Qt

@@ -17,15 +17,15 @@ troubleshooting, compatibility notes), `docs/packagingGeneral.md`,
 `config/*`, `packages/.../meta/*`. Build environment first: skill
 `build-environment-linux`.
 
-Outputs: `CodeReviewBrowser-<version>-offline.run`.
+Outputs: `CodeReviewBrowser-<version>-linux-offline.run`.
 
 ## Commands
 
 ```bash
 ./Installer/Linux/linuxdeploy.sh   # Qt auto-located by tools/find_env.py; QT_DIR=... only to override
 ./Installer/Linux/make-installer.sh
-chmod +x Installer/Linux/CodeReviewBrowser-<version>-offline.run
-./Installer/Linux/CodeReviewBrowser-<version>-offline.run
+chmod +x Installer/Linux/CodeReviewBrowser-<version>-linux-offline.run
+./Installer/Linux/CodeReviewBrowser-<version>-linux-offline.run
 ```
 
 Run on **Ubuntu 24.04 x86_64** (oldest supported). `linuxdeploy.sh`
@@ -136,7 +136,7 @@ tries to start anyway.
   `Tools/QtInstallerFramework` of `$QT_DIR` / `~/Qt/Tools/...`
   (prefer `IFW_VERSION`, default 4.11).
 - `binarycreator --offline-only [--template installerbase]
-  CodeReviewBrowser-<version>-offline.run`, then `chmod +x`.
+  CodeReviewBrowser-<version>-linux-offline.run`, then `chmod +x`.
 
 `config/config.xml`: `TargetDir=@HomeDir@/CodeReviewBrowser` (no sudo
 needed; `--root /opt/CodeReviewBrowser` for system-wide - see script

@@ -15,8 +15,8 @@ formats exist: native DMG (default, no IFW needed) and IFW DMG
 `Installer/MacOS/config/*`, `Installer/MacOS/packages/.../meta/*`.
 Build environment first: skill `build-environment-macos`.
 
-Outputs: native DMG `CodeReviewBrowser-<version>.dmg`, IFW DMG
-`CodeReviewBrowser-<version>-offline.dmg`.
+Outputs: native DMG `CodeReviewBrowser-<version>-macos.dmg`, IFW DMG
+`CodeReviewBrowser-<version>-macos-offline.dmg`.
 
 ## Commands
 
@@ -125,7 +125,7 @@ Formats (`INSTALLER_FORMAT=dmg|ifw|auto`, `--dmg`/`--ifw` flags;
 - **Native DMG (default):** `ditto` app + `/Applications` symlink
   into a temp stage, `hdiutil create -volname "CodeReviewBrowser"
   -format UDZO`, then `hdiutil verify`. Output
-  `Installer/MacOS/CodeReviewBrowser-<version>.dmg`. No IFW required -
+  `Installer/MacOS/CodeReviewBrowser-<version>-macos.dmg`. No IFW required -
   this is the convenient local-test path.
 - **IFW DMG (optional):** `binarycreator` discovery via `IFW_BIN`
   (file or its `bin` dir) -> `PATH` -> sibling
@@ -133,7 +133,7 @@ Formats (`INSTALLER_FORMAT=dmg|ifw|auto`, `--dmg`/`--ifw` flags;
   preferring `IFW_VERSION` (default 4.11). Runs with
   `--offline-only`, `--template <installerbase>` if present, and
   `--sign $IFW_SIGN_IDENTITY` if set. Output
-  `...-offline.dmg`, verified with `hdiutil verify`. This is an IFW
+  `...-macos-offline.dmg`, verified with `hdiutil verify`. This is an IFW
   wizard wrapped in a DMG, **not** an Apple `.pkg`; install target
   is `@ApplicationsDir@/CodeReviewBrowser` (`config.xml`, also
   `<WizardStyle>Mac</WizardStyle>`, shared `style.qss`/

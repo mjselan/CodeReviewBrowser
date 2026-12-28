@@ -6,7 +6,7 @@
 # Framework 4.11 (binarycreator) and produces a self-contained offline
 # installer for Ubuntu 24.04 and later:
 #
-#   Installer/Linux/CodeReviewBrowser-<version>-offline.run
+#   Installer/Linux/CodeReviewBrowser-<version>-linux-offline.run
 #
 # Examples:
 #   ./Installer/Linux/make-installer.sh
@@ -158,7 +158,7 @@ binarycreator="$(find_binarycreator || true)"
 [[ -n "$binarycreator" ]] || \
     die "Qt Installer Framework binarycreator was not found; install Qt Installer Framework 4.x (~/Qt/Tools/QtInstallerFramework/4.11) or set IFW_BIN"
 ifw_dir="$(cd -- "$(dirname -- "$binarycreator")" && pwd -P)"
-output="$INSTALLER_DIR/CodeReviewBrowser-$VERSION-offline.run"
+output="$INSTALLER_DIR/CodeReviewBrowser-$VERSION-linux-offline.run"
 
 args=(
     --config "$CONFIG_FILE"

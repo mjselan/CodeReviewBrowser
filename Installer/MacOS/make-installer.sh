@@ -234,7 +234,7 @@ make_native_dmg() {
     STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/codereviewbrowser.XXXXXX")"
     local app_name output
     app_name="$(basename -- "$APP_PATH")"
-    output="$INSTALLER_DIR/CodeReviewBrowser-$VERSION.dmg"
+    output="$INSTALLER_DIR/CodeReviewBrowser-$VERSION-macos.dmg"
 
     # Keep the app relocatable and use the usual Applications drag target.
     ditto "$APP_PATH" "$STAGE_DIR/$app_name"
@@ -261,7 +261,7 @@ make_ifw_dmg() {
     [[ -n "$binarycreator" ]] || \
         die "Qt Installer Framework binarycreator was not found; install Qt Installer Framework 4.x or use --dmg"
     ifw_dir="$(cd -- "$(dirname -- "$binarycreator")" && pwd -P)"
-    output="$INSTALLER_DIR/CodeReviewBrowser-$VERSION-offline.dmg"
+    output="$INSTALLER_DIR/CodeReviewBrowser-$VERSION-macos-offline.dmg"
 
     local args=(
         --config "$CONFIG_FILE"

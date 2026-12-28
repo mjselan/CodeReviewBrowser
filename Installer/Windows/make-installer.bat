@@ -5,7 +5,7 @@ rem
 rem Prerequisite: Installer\Windows\windeploy.bat has run successfully (staged data dir).
 rem
 rem Usage:  tools\windows\devcmd.bat Installer\Windows\make-installer.bat
-rem Output: Installer\Windows\CodeReviewBrowser-<version>-offline.exe
+rem Output: Installer\Windows\CodeReviewBrowser-<version>-windows-offline.exe
 rem         (version from CODEREVIEWBROWSER_VERSION, else parsed from
 rem         CMakeLists.txt, the single source of truth)
 rem
@@ -42,7 +42,7 @@ if "%VERSION%"=="" (
     echo ERROR: could not parse VERSION from CMakeLists.txt.
     goto :fail
 )
-set "OUT=%REPO_ROOT%\Installer\Windows\CodeReviewBrowser-%VERSION%-offline.exe"
+set "OUT=%REPO_ROOT%\Installer\Windows\CodeReviewBrowser-%VERSION%-windows-offline.exe"
 
 rem IFW metadata follows CMakeLists.txt (single source of truth): refresh the
 rem config.xml / package.xml <Version> tags before invoking binarycreator.

@@ -13,8 +13,8 @@ sources if they drift.
 | `build-environment-windows` | `.opencode/skills/build-environment-windows/SKILL.md` | Windows MSVC + Qt + Ninja setup, `devcmd.bat`, `QT_DIR`/`VS_DIR` |
 | `build-environment-linux` | `.opencode/skills/build-environment-linux/SKILL.md` | Linux GCC/Clang + Qt + Ninja setup, glibc baseline, XCB/Wayland system libs |
 | `build-environment-macos` | `.opencode/skills/build-environment-macos/SKILL.md` | macOS Xcode/Homebrew setup, `.app` bundle, `macos-universal` preset |
-| `packaging-windows` | `.opencode/skills/packaging-windows/SKILL.md` | `windeploy.bat` + `make-installer.bat`, `-offline.exe`, CRT staging, silent install |
-| `packaging-linux` | `.opencode/skills/packaging-linux/SKILL.md` | `linuxdeploy.sh` + `make-installer.sh`, ldd/patchelf bundling, `-offline.run`, launcher preflight |
+| `packaging-windows` | `.opencode/skills/packaging-windows/SKILL.md` | `windeploy.bat` + `make-installer.bat`, `-windows-offline.exe`, CRT staging, silent install |
+| `packaging-linux` | `.opencode/skills/packaging-linux/SKILL.md` | `linuxdeploy.sh` + `make-installer.sh`, ldd/patchelf bundling, `-linux-offline.run`, launcher preflight |
 | `packaging-macos` | `.opencode/skills/packaging-macos/SKILL.md` | `macdeploy.sh` + `make-installer.sh`, native vs IFW DMG, `Info.plist` metadata, signing hooks |
 
 CodeReviewBrowser opens folders/projects (and optionally text files or

@@ -19,9 +19,9 @@ Double-clicking a source file shouldn't launch a heavy IDE, and you shouldn't ha
 
 Prebuilt installers (when tagged) are published on the [GitHub Releases](https://github.com/mjselan/CodeReviewBrowser/releases) page:
 
-- **Windows:** `CodeReviewBrowser-<version>-offline.exe`
-- **macOS:** `CodeReviewBrowser-<version>.dmg` (native drag-and-drop) or `-offline.dmg` (IFW)
-- **Linux (Ubuntu 24.04+ x86_64):** `CodeReviewBrowser-<version>-offline.run`
+- **Windows:** `CodeReviewBrowser-<version>-windows-offline.exe`
+- **macOS:** `CodeReviewBrowser-<version>-macos.dmg` (native drag-and-drop) or `-macos-offline.dmg` (IFW)
+- **Linux (Ubuntu 24.04+ x86_64):** `CodeReviewBrowser-<version>-linux-offline.run`
 
 ## Building from source
 
@@ -98,9 +98,9 @@ See [Installer/README.md](Installer/README.md) for the platform scripts, [docs/p
 
 | Platform | Command | Output |
 |---|---|---|
-| Windows | `tools\windows\devcmd.bat Installer\Windows\windeploy.bat` then `tools\windows\devcmd.bat Installer\Windows\make-installer.bat` | `Installer/Windows/CodeReviewBrowser-<version>-offline.exe` |
-| macOS | `./Installer/MacOS/macdeploy.sh` then `./Installer/MacOS/make-installer.sh` | `Installer/MacOS/CodeReviewBrowser-<version>.dmg` (or `-offline.dmg` with `--ifw`) |
-| Linux | `./Installer/Linux/linuxdeploy.sh` then `./Installer/Linux/make-installer.sh` | `Installer/Linux/CodeReviewBrowser-<version>-offline.run` |
+| Windows | `tools\windows\devcmd.bat Installer\Windows\windeploy.bat` then `tools\windows\devcmd.bat Installer\Windows\make-installer.bat` | `Installer/Windows/CodeReviewBrowser-<version>-windows-offline.exe` |
+| macOS | `./Installer/MacOS/macdeploy.sh` then `./Installer/MacOS/make-installer.sh` | `Installer/MacOS/CodeReviewBrowser-<version>-macos.dmg` (or `-macos-offline.dmg` with `--ifw`) |
+| Linux | `./Installer/Linux/linuxdeploy.sh` then `./Installer/Linux/make-installer.sh` | `Installer/Linux/CodeReviewBrowser-<version>-linux-offline.run` |
 
 The version comes from `project(VERSION ...)` in `CMakeLists.txt` (currently `0.1.0`); `Installer/sync-versions.cmake` propagates it to the installer metadata automatically. Shell/file associations cover folders/projects and plain-text files (no Markdown document claims).
 

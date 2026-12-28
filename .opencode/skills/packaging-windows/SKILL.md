@@ -1,6 +1,6 @@
 ---
 name: Packaging - Windows
-description: Stage and verify the Windows offline installer for CodeReviewBrowser with windeployqt + Qt Installer Framework (binarycreator), including the MSVC CRT, folder/project file associations, silent install, and upgrade-overwrite behaviour. Use when packaging, installing, upgrading, or debugging the Windows -offline.exe installer.
+description: Stage and verify the Windows offline installer for CodeReviewBrowser with windeployqt + Qt Installer Framework (binarycreator), including the MSVC CRT, folder/project file associations, silent install, and upgrade-overwrite behaviour. Use when packaging, installing, upgrading, or debugging the Windows -windows-offline.exe installer.
 ---
 
 # Packaging - Windows
@@ -23,7 +23,7 @@ tools\windows\devcmd.bat Installer\Windows\windeploy.bat
 tools\windows\devcmd.bat Installer\Windows\make-installer.bat
 ```
 
-Output: `Installer\Windows\CodeReviewBrowser-<version>-offline.exe`,
+Output: `Installer\Windows\CodeReviewBrowser-<version>-windows-offline.exe`,
 where `<version>` is `$CODEREVIEWBROWSER_VERSION` if set, else parsed
 from `CMakeLists.txt` `project(VERSION ...)` (currently 0.1.0).
 
@@ -137,10 +137,10 @@ same directory" is the highest-value manual check.
 
 ```bat
 :: GUI wizard (default target C:\Program Files\CodeReviewBrowser)
-Installer\Windows\CodeReviewBrowser-<version>-offline.exe
+Installer\Windows\CodeReviewBrowser-<version>-windows-offline.exe
 
 :: Silent / unattended
-Installer\Windows\CodeReviewBrowser-<version>-offline.exe install --default-answer --confirm-command TargetDir=C:/path/to/install
+Installer\Windows\CodeReviewBrowser-<version>-windows-offline.exe install --default-answer --confirm-command TargetDir=C:/path/to/install
 
 :: Uninstall: Start Menu entry, install dir, or Settings > Installed Apps
 maintenancetool.exe
