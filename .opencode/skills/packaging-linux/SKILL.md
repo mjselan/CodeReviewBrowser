@@ -56,7 +56,9 @@ skill. Overrides: `QT_DIR` (else `qmake6 -query`, else well-known
   (ubuntu-24.04, Qt 6.11.1 `linux_gcc_64`, IFW via
   `aqt install-tool linux desktop tools_ifw`) attaches the `.run`
   to the GitHub Release. Bump + commit synced metadata + tag.
-  CI artifacts (90-day retention) are not distribution.
+  CI artifacts (1-day retention) are not distribution. A tagged commit
+  whose message contains `[skip ci]`/`[ci skip]` suppresses the
+  tag-triggered workflow too, so tag a commit without it.
 - **Bundle the runtime, not the OS** (below). Verify with `ldd` -
   including the plugins, whose missing deps look like "app won't
   start".

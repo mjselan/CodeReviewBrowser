@@ -26,6 +26,8 @@ You are an expert C++/Qt developer. Build `CodeReviewBrowser`, a desktop softwar
 
 \- Before platform build/packaging work, load the matching project skill from `.opencode/skills/` by ID (index: `docs/skills.md`): build — `build-environment-windows`, `build-environment-linux`, `build-environment-macos`; packaging — `packaging-windows`, `packaging-linux`, `packaging-macos`. Treat the scripts, `CMakeLists.txt`/`CMakePresets.json`, and `docs/packaging.md` + `docs/packagingGeneral.md` as the source of truth; if a skill and the repo disagree, fix the skill in the same change.
 
+\- GitHub Actions: `.github/workflows/ci.yml` builds and runs `ctest` on pushes only (pull requests do not trigger CI); `.github/workflows/release.yml` builds all three platform installers for pushed `v*` tags and attaches them to the GitHub Release. CI artifacts are kept only 1 day. A commit whose message contains `[skip ci]` / `[ci skip]` suppresses every push-triggered workflow, including the tag-triggered release, so never tag such a commit; use `[skip ci]` for docs/skill-only commits.
+
 
 
 \## Architecture

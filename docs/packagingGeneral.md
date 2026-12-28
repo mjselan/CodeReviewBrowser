@@ -50,6 +50,9 @@ Consequences worth remembering:
   version.
 - **Deleting a release does not delete its tag.** To regenerate assets,
   delete and re-push the tag (full workflow re-run) or cut a new version.
+- **A `[skip ci]` / `[ci skip]` commit suppresses the release too.** GitHub
+  skips all push-triggered workflows for such a commit, including the
+  tag-triggered release, so tag a commit without that marker.
 - **CI artifacts are not a distribution channel.** They expire; the release
   asset is the permanent copy. Treat upload-to-release as the last step,
   not an afterthought.

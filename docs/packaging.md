@@ -63,7 +63,7 @@ Revisit a uniform Qt once that is fixed; the app itself only requires Qt 6.5+. T
 `QT_DIR` / `VC_REDIST_ROOT` overrides, and discovers the Visual Studio
 redist, `windeployqt`, and `binarycreator` instead of assuming fixed
 `C:\Qt` paths. The resulting `CodeReviewBrowser-<version>-offline.exe` is kept
-as a CI artifact for 90 days; the permanent copy is the asset on the GitHub
+as a CI artifact for 1 day; the permanent copy is the asset on the GitHub
 Release.
 
 Pushing a version tag builds all three platform installers and attaches them
@@ -81,6 +81,9 @@ falling back to `CMakeLists.txt` when unset). The IFW `config.xml` /
 `CMakeLists.txt` automatically by each `make-installer` script
 (`Installer/sync-versions.cmake`), so the version bump never touches the
 `Installer/` tree by hand.
+
+Note: a tagged commit whose message contains `[skip ci]` / `[ci skip]`
+suppresses the tag-triggered release workflow too, so tag a commit without it.
 
 Deleting a GitHub Release does not delete its tag. To rebuild the assets
 for a deleted release, delete and re-push the tag (this re-runs the whole
@@ -175,7 +178,7 @@ gh release upload v0.1.0 \
 The universal build avoids requiring Rosetta 2 on Apple Silicon. Its Qt
 runtime is bundled by `macdeployqt6`; users only need a compatible macOS
 version (macOS 13.0 or newer for this preset). The macOS CI job keeps its
-Actions artifact for 90 days, which is useful for recent-run debugging but
+Actions artifact for 1 day, which is useful for recent-run debugging but
 is not permanent storage. GitHub Actions artifacts cannot be retained
 forever; the GitHub Release asset is the permanent distribution copy.
 

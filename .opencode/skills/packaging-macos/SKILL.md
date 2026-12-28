@@ -36,7 +36,7 @@ CODEREVIEWBROWSER_PRESET=macos-universal QT_DIR=/path/to/Qt/6.11.1/macos ./Insta
 
 This is the CI/release configuration (`macos-15` runner — `macos-14`
 was retired 2026-11-02 — Qt 6.11.1
-`clang_64`, artifact kept 90 days; the GitHub Release asset is the
+`clang_64`, artifact kept 1 day; the GitHub Release asset is the
 permanent copy).
 
 ## Cross-platform rules that apply here too
@@ -57,7 +57,9 @@ permanent copy).
 - **Tag-driven release:** push `v*` -> `.github/workflows/release.yml`
   attaches the DMG to the matching GitHub Release. Bump + commit +
   tag. Re-push a deleted tag to rebuild assets; commits
-  after the tag are not included in a re-push.
+  after the tag are not included in a re-push. A tagged commit whose
+  message contains `[skip ci]`/`[ci skip]` suppresses the tag-triggered
+  workflow too, so tag a commit without it.
 - **Bundle the runtime, not the OS:** the staged `.app` must run on
   a Mac with no Qt installed. Never ship a build-tree app whose
   `otool -L` still references build-machine/Homebrew paths - the

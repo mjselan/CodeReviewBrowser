@@ -1,8 +1,8 @@
 name: CI
 
 on:
+  # Tests run on pushes (and release tags); pull requests do not trigger CI.
   push:
-  pull_request:
 
 jobs:
   build-test-ubuntu:

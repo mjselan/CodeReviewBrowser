@@ -60,7 +60,9 @@ control never returns to the second script.
   Release procedure: bump VERSION -> commit (including synced
   Installer metadata) -> tag & push. Deleting a
   GitHub Release does not delete its tag; to rebuild assets, delete
-  and re-push the tag or cut a new version.
+  and re-push the tag or cut a new version. A tagged commit whose
+  message contains `[skip ci]`/`[ci skip]` suppresses the
+  tag-triggered workflow too, so tag a commit without it.
 
 ## Step 1 - `windeploy.bat` (stage)
 
