@@ -1,6 +1,8 @@
 #include "ui/mainwindow.h"
 #include "ui/filelistpane.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QObject>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -14,25 +16,27 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("sub"))));
+        const QString root = QFileInfo(dir.path()).canonicalFilePath();
+        QVERIFY(!root.isEmpty());
 
         MainWindow window;
-        window.openRoot(dir.path());
-        QCOMPARE(window.rootPath(), dir.path());
-        QCOMPARE(window.m_currentFolder, dir.path());
+        window.openRoot(root);
+        QCOMPARE(window.rootPath(), root);
+        QCOMPARE(window.m_currentFolder, root);
 
         // At the root already: going up must be blocked.
         window.navigateUp();
-        QCOMPARE(window.m_currentFolder, dir.path());
+        QCOMPARE(window.m_currentFolder, root);
 
         // Descend into a subfolder, then go up: must return to the root.
-        window.m_currentFolder = dir.filePath(QStringLiteral("sub"));
+        window.m_currentFolder = QDir(root).filePath(QStringLiteral("sub"));
         window.m_listPane->setFolder(window.m_currentFolder);
         window.navigateUp();
-        QCOMPARE(window.m_currentFolder, dir.path());
+        QCOMPARE(window.m_currentFolder, root);
 
         // Going up from the root again must be blocked.
         window.navigateUp();
-        QCOMPARE(window.m_currentFolder, dir.path());
+        QCOMPARE(window.m_currentFolder, root);
     }
 };
 

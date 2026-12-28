@@ -1,5 +1,7 @@
 # CodeReviewBrowser
 
+![CodeReviewBrowser screenshot](docs/image.png)
+
 CodeReviewBrowser is a Qt 6 Widgets desktop file browser, lightweight text
 editor, and `codetree.txt` context-bundle exporter for software projects.
 
@@ -31,19 +33,38 @@ python3 tools/find_env.py --write-cmake
 ```
 
 That writes `build/dev-env.cmake` (gitignored); afterwards plain
-`cmake --preset debug` works with no environment variables. On Windows,
+`cmake --preset release` works with no environment variables. The steps below
+build the release preset into `build/release`.
+
+### Linux
+
+```bash
+cmake --preset release
+cmake --build --preset release
+./build/release/codereviewbrowser
+```
+
+### macOS
+
+```bash
+cmake --preset release
+cmake --build --preset release
+./build/release/CodeReviewBrowser.app/Contents/MacOS/CodeReviewBrowser
+```
+
+### Windows
+
 `tools\windows\devcmd.bat` initializes MSVC + Qt + Ninja for any command:
 
 ```bat
-tools\windows\devcmd.bat cmake --preset debug
-tools\windows\devcmd.bat cmake --build --preset debug
-tools\windows\devcmd.bat ctest --preset debug
-build\debug\codereviewbrowser.exe
+tools\windows\devcmd.bat cmake --preset release
+tools\windows\devcmd.bat cmake --build --preset release
+build\release\codereviewbrowser.exe
 ```
 
-On Windows, a post-build step copies the Qt runtime DLLs and platform plugins
-next to `codereviewbrowser.exe` and `test_core.exe`, so `ctest` and local runs
-do not depend on `QT_DIR\bin` being on `PATH`.
+A post-build step copies the Qt runtime DLLs and platform plugins next to
+`codereviewbrowser.exe`, so local runs do not depend on `QT_DIR\bin` being on
+`PATH`.
 
 Python locator tests: `python tests/test_find_env.py`
 (`python3 tests/test_find_env.py` on Linux/macOS).

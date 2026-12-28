@@ -105,7 +105,7 @@ jobs:
 
       - name: Cache Qt Installer Framework
         id: cache-ifw
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/Qt-Tools
           key: windows-tools-ifw-v1
@@ -161,7 +161,7 @@ jobs:
           name: CodeReviewBrowser-windows
           path: Installer/Windows/CodeReviewBrowser-*-offline.exe
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 1
 
   build-test-macos:
     # Build and test the native app, then publish a universal DMG as an
@@ -220,4 +220,4 @@ jobs:
           name: CodeReviewBrowser-macos-universal
           path: Installer/MacOS/CodeReviewBrowser-*.dmg
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 1

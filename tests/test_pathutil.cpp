@@ -1,6 +1,7 @@
 #include "core/pathutil.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QObject>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -52,12 +53,19 @@ private slots:
         QTemporaryDir linkDir;
         QVERIFY(linkDir.isValid());
         const QString parentLink = linkDir.filePath(QStringLiteral("parentlink"));
-        if (!QFile::link(real.path(), parentLink)) {
-            QSKIP("Symlink creation is not permitted on this filesystem");
+        // QFile::link may create a shortcut/hard link on platforms without
+        // symlink privileges (e.g. Windows); only run this test for real
+        // directory symlinks.
+        if (!QFile::link(real.path(), parentLink)
+            || !QFileInfo(parentLink).isSymLink()) {
+            QSKIP("Symbolic link creation is not permitted on this filesystem");
         }
         // An ancestor of root (parentlink) is a symlink: canonicalizing root
         // must resolve it, otherwise every file inside root is rejected.
         const QString root = parentLink + QStringLiteral("/repo");
+        if (!QFileInfo(root).isDir()) {
+            QSKIP("Directory symbolic links are not supported on this filesystem");
+        }
         const QString candidate = root + QStringLiteral("/sub/file.txt");
         QVERIFY(PathUtil::isWithinRoot(root, candidate));
         QVERIFY(PathUtil::isWithinRoot(root, root)); // candidate == root
@@ -76,8 +84,8 @@ private slots:
             QVERIFY(file.write("s\n") > 0);
         }
         const QString link = dir.filePath(QStringLiteral("escape.txt"));
-        if (!QFile::link(secret, link)) {
-            QSKIP("Symlink creation is not permitted on this filesystem");
+        if (!QFile::link(secret, link) || !QFileInfo(link).isSymLink()) {
+            QSKIP("Symbolic link creation is not permitted on this filesystem");
         }
         QVERIFY(!PathUtil::isWithinRoot(dir.path(), link));
         QVERIFY(!PathUtil::isWithinRoot(dir.path(), dir.path() + QStringLiteral("/..")));

@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QMetaObject>
 #include <QObject>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -138,6 +139,7 @@ private slots:
         m_model.setFileChecked(QStringLiteral("a.txt"), true);
         m_model.setFileChecked(QStringLiteral("src/b.cpp"), true);
         QTRY_COMPARE(m_model.selectedFiles().size(), 2);
+        QSettings().sync();
 
         // A fresh model at the same root must restore the persisted selection
         // and compute non-zero stats (m_restoring must not stay stuck true).

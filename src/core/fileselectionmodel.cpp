@@ -102,7 +102,17 @@ QString FileSelectionModel::normalizeRelative(const QString &path) const
         if (!PathUtil::isWithinRoot(m_root, absolute)) {
             return {};
         }
-        cleaned = QDir(m_root).relativeFilePath(absolute);
+        // Resolve symlinked ancestors (e.g. /var -> /private/var on macOS) so
+        // the relative path does not gain a bogus "../.." prefix. Only the
+        // directory is canonicalized to keep the final entry name intact.
+        const QFileInfo absoluteInfo(absolute);
+        const QString canonicalDir = absoluteInfo.absoluteDir().canonicalPath();
+        const QString target = canonicalDir.isEmpty()
+                                   ? absolute
+                                   : QDir(canonicalDir).filePath(absoluteInfo.fileName());
+        const QString canonicalRoot = QFileInfo(m_root).canonicalFilePath();
+        const QString base = canonicalRoot.isEmpty() ? m_root : canonicalRoot;
+        cleaned = QDir(base).relativeFilePath(target);
         if (!PathUtil::isSafeRelative(cleaned)) {
             return {};
         }
