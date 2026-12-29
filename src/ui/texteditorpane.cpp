@@ -12,6 +12,7 @@
 #include <QFontDatabase>
 #include <QLabel>
 #include <QMimeData>
+#include <QNativeGestureEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPalette>
@@ -26,6 +27,34 @@
 #include <QWheelEvent>
 
 namespace {
+
+bool isZoomWheel(const QWheelEvent *event)
+{
+#ifdef Q_OS_DARWIN
+    // On macOS Qt maps the Command key to ControlModifier and the physical
+    // Control key to MetaModifier. Accept either so both ⌘+scroll and
+    // Ctrl+scroll zoom the document.
+    return (event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier)) != 0;
+#else
+    return (event->modifiers() & Qt::ControlModifier) != 0;
+#endif
+}
+
+// QNativeGestureEvent::value() for ZoomNativeGesture is a small incremental
+// scaling factor (usually 0.01–0.1). Accumulate it so trackpad pinches
+// produce stable 10% zoom steps instead of one step per gesture event.
+int zoomStepsFromPinch(double value, double *accumulator)
+{
+    *accumulator += value;
+    constexpr double kStep = 0.05;
+    int steps = 0;
+    while (qAbs(*accumulator) >= kStep) {
+        const int step = *accumulator > 0 ? 1 : -1;
+        steps += step;
+        *accumulator -= step * kStep;
+    }
+    return steps;
+}
 
 class LineNumberArea : public QWidget {
 public:
@@ -99,12 +128,42 @@ protected:
 
     void wheelEvent(QWheelEvent *event) override
     {
-        if (event->modifiers() & Qt::ControlModifier) {
-            emit zoomRequested(event->angleDelta().y() > 0 ? 1 : -1);
-            event->accept();
-            return;
+        if (isZoomWheel(event)) {
+            int dy = event->angleDelta().y();
+            if (dy == 0) {
+                dy = event->pixelDelta().y();
+            }
+            if (dy != 0) {
+                emit zoomRequested(dy > 0 ? 1 : -1);
+                event->accept();
+                return;
+            }
         }
         QPlainTextEdit::wheelEvent(event);
+    }
+
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::NativeGesture) {
+            auto *gesture = static_cast<QNativeGestureEvent *>(event);
+            switch (gesture->gestureType()) {
+            case Qt::BeginNativeGesture:
+                m_zoomGestureAccum = 0.0;
+                break;
+            case Qt::ZoomNativeGesture: {
+                const int steps = zoomStepsFromPinch(gesture->value(),
+                                                     &m_zoomGestureAccum);
+                if (steps != 0) {
+                    emit zoomRequested(steps);
+                }
+                event->accept();
+                return true;
+            }
+            default:
+                break;
+            }
+        }
+        return QPlainTextEdit::event(event);
     }
 
 public:
@@ -174,6 +233,7 @@ private:
     }
 
     LineNumberArea *m_gutter = nullptr;
+    double m_zoomGestureAccum = 0.0;
 };
 
 void LineNumberArea::paintEvent(QPaintEvent *event)
@@ -210,12 +270,42 @@ void MarkdownPreviewBrowser::dropEvent(QDropEvent *event)
 
 void MarkdownPreviewBrowser::wheelEvent(QWheelEvent *event)
 {
-    if (event->modifiers() & Qt::ControlModifier) {
-        emit zoomDeltaRequested(event->angleDelta().y() > 0 ? 1 : -1);
-        event->accept();
-        return;
+    if (isZoomWheel(event)) {
+        int dy = event->angleDelta().y();
+        if (dy == 0) {
+            dy = event->pixelDelta().y();
+        }
+        if (dy != 0) {
+            emit zoomDeltaRequested(dy > 0 ? 1 : -1);
+            event->accept();
+            return;
+        }
     }
     QTextBrowser::wheelEvent(event);
+}
+
+bool MarkdownPreviewBrowser::event(QEvent *event)
+{
+    if (event->type() == QEvent::NativeGesture) {
+        auto *gesture = static_cast<QNativeGestureEvent *>(event);
+        switch (gesture->gestureType()) {
+        case Qt::BeginNativeGesture:
+            m_zoomGestureAccum = 0.0;
+            break;
+        case Qt::ZoomNativeGesture: {
+            const int steps = zoomStepsFromPinch(gesture->value(),
+                                                 &m_zoomGestureAccum);
+            if (steps != 0) {
+                emit zoomDeltaRequested(steps);
+            }
+            event->accept();
+            return true;
+        }
+        default:
+            break;
+        }
+    }
+    return QTextBrowser::event(event);
 }
 
 TextEditorPane::TextEditorPane(QWidget *parent)
@@ -391,6 +481,10 @@ void TextEditorPane::setZoomPercent(int percent)
     QFont previewFont = m_markdownPreview->font();
     previewFont.setPointSizeF(11.0 * m_zoomPercent / 100.0);
     m_markdownPreview->setFont(previewFont);
+    m_markdownPreview->document()->setDefaultFont(previewFont);
+    if (isShowingMarkdownPreview()) {
+        renderMarkdownPreview();
+    }
     emit statusChanged();
 }
 
@@ -447,6 +541,7 @@ void TextEditorPane::renderMarkdownPreview()
     QTextDocument *doc = m_markdownPreview->document();
     const QFileInfo info(m_filePath);
     doc->setBaseUrl(QUrl::fromLocalFile(info.absolutePath() + u'/'));
+    doc->setDefaultFont(m_markdownPreview->font());
 
     // Palette-derived styling so the preview is theme-aware (light and dark).
     const QPalette pal = palette();

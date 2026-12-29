@@ -27,6 +27,10 @@ protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
+    bool event(QEvent *event) override;
+
+private:
+    double m_zoomGestureAccum = 0.0;
 };
 
 class TextEditorPane : public QWidget {

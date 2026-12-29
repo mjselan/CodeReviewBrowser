@@ -26,6 +26,10 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QMouseEvent>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QPalette>
 #include <QProgressDialog>
 #include <QSettings>
 #include <QSplitter>
@@ -36,6 +40,98 @@
 
 namespace {
 constexpr int kMaxRecentFolders = 10;
+
+// QMacStyle paints splitter handles as a hairline NSSplitView divider, which
+// leaves almost no visual or comfortable grab target on macOS. Give the panes
+// an explicit, palette-aware grip and hold the mouse while dragging so the
+// divider can be reliably slid even when the pointer leaves the narrow handle.
+class PaneSplitterHandle : public QSplitterHandle {
+    Q_OBJECT
+
+public:
+    PaneSplitterHandle(Qt::Orientation orientation, QSplitter *parent)
+        : QSplitterHandle(orientation, parent)
+    {
+        setAttribute(Qt::WA_Hover);
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::HoverEnter) {
+            m_hovered = true;
+            update();
+        } else if (event->type() == QEvent::HoverLeave) {
+            m_hovered = false;
+            update();
+        }
+        return QSplitterHandle::event(event);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        QSplitterHandle::mousePressEvent(event);
+        if (event->button() == Qt::LeftButton) {
+            m_pressed = true;
+            grabMouse();
+            update();
+        }
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        QSplitterHandle::mouseReleaseEvent(event);
+        if (m_pressed) {
+            m_pressed = false;
+            releaseMouse();
+            update();
+        }
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        QSplitterHandle::paintEvent(event);
+#ifdef Q_OS_DARWIN
+        QPainter painter(this);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(m_pressed || m_hovered
+                             ? palette().color(QPalette::Highlight)
+                             : palette().color(QPalette::Mid));
+        const QPoint center = rect().center();
+        for (int i = -1; i <= 1; ++i) {
+            const QPoint dot = orientation() == Qt::Horizontal
+                                   ? QPoint(center.x(), center.y() + i * 6)
+                                   : QPoint(center.x() + i * 6, center.y());
+            painter.drawEllipse(QPointF(dot), 1.5, 1.5);
+        }
+#else
+        Q_UNUSED(event);
+#endif
+    }
+
+private:
+    bool m_hovered = false;
+    bool m_pressed = false;
+};
+
+class PaneSplitter : public QSplitter {
+    Q_OBJECT
+
+public:
+    explicit PaneSplitter(Qt::Orientation orientation, QWidget *parent = nullptr)
+        : QSplitter(orientation, parent)
+    {
+#ifdef Q_OS_DARWIN
+        setHandleWidth(11);
+#endif
+    }
+
+protected:
+    QSplitterHandle *createHandle() override
+    {
+        return new PaneSplitterHandle(orientation(), this);
+    }
+};
 }
 
 MainWindow::MainWindow(QWidget *parent)
@@ -51,7 +147,7 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(QStringLiteral("CodeReviewBrowser"));
     setWindowIcon(appIcon());
 
-    m_splitter = new QSplitter(Qt::Horizontal, this);
+    m_splitter = new PaneSplitter(Qt::Horizontal, this);
     m_splitter->setObjectName(QStringLiteral("mainSplitter"));
     m_splitter->addWidget(m_treePane);
     m_splitter->addWidget(m_listPane);
@@ -759,3 +855,5 @@ void MainWindow::dropEvent(QDropEvent *event)
     }
     event->acceptProposedAction();
 }
+
+#include "mainwindow.moc"
