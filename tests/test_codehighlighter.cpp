@@ -405,13 +405,11 @@ private slots:
                  TextFileIO::lineEndingLabel(TextFileIO::LineEnding::Crlf));
 
         pane.setReadOnly(true);
-        qDebug() << "RO after true" << pane.isReadOnly();
         QVERIFY(pane.isReadOnly());
         QVERIFY(!pane.save(&error));
         QVERIFY(!error.isEmpty());
 
         pane.setReadOnly(false);
-        qDebug() << "RO after false" << pane.isReadOnly() << "dirty" << pane.isDirty();
         QVERIFY(!pane.isReadOnly());
         QVERIFY(!pane.isDirty());
         QVERIFY(pane.save(&error));
